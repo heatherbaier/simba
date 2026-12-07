@@ -13,7 +13,7 @@ set -euo pipefail
 DATA_ROOT=./data          # western_africa_coords.json, western_africa_ys.json and the .tiff images
 PREFIX=western_africa
 OUT=./artifacts           # one run folder per model is created here
-TRAIN_ARGS="--dataset json --data-root $DATA_ROOT --prefix $PREFIX --epochs 200 --batch-size 64 --lr 0.00001"
+TRAIN_ARGS="--data-root $DATA_ROOT --prefix $PREFIX --epochs 200 --batch-size 64 --lr 0.00001"
 EXPLAIN_ARGS="--data-root $DATA_ROOT --prefix $PREFIX --split test --distances 0.25,1,2,5,10,15 --m 16 --n-null 100 --seed 0"
 
 # ---------------------------------------------------------------------------
@@ -47,13 +47,13 @@ python3 -m simba.cli.main train --model geoconv --ckpt-dir $OUT/dhs_geoconv $TRA
 # ---------------------------------------------------------------------------
 
 # Test-set predictions for LateFusion
-python3 -m simba.cli.main validate --model r18_wc --dataset json --data-root $DATA_ROOT --prefix $PREFIX --ckpt-dir $OUT/dhs_r18_wc
+python3 -m simba.cli.main validate --model r18_wc --data-root $DATA_ROOT --prefix $PREFIX --ckpt-dir $OUT/dhs_r18_wc
 # Test-set predictions for CoordConv
-python3 -m simba.cli.main validate --model coordConv --dataset json --data-root $DATA_ROOT --prefix $PREFIX --ckpt-dir $OUT/dhs_coordConv
+python3 -m simba.cli.main validate --model coordConv --data-root $DATA_ROOT --prefix $PREFIX --ckpt-dir $OUT/dhs_coordConv
 # Test-set predictions for BiasField
-python3 -m simba.cli.main validate --model biasField --dataset json --data-root $DATA_ROOT --prefix $PREFIX --ckpt-dir $OUT/dhs_biasField
+python3 -m simba.cli.main validate --model biasField --data-root $DATA_ROOT --prefix $PREFIX --ckpt-dir $OUT/dhs_biasField
 # Test-set predictions for GeoConv
-python3 -m simba.cli.main validate --model geoconv --dataset json --data-root $DATA_ROOT --prefix $PREFIX --ckpt-dir $OUT/dhs_geoconv
+python3 -m simba.cli.main validate --model geoconv --data-root $DATA_ROOT --prefix $PREFIX --ckpt-dir $OUT/dhs_geoconv
 
 # ---------------------------------------------------------------------------
 # 3. SIMBA local variograms + location-randomized null on the test split
