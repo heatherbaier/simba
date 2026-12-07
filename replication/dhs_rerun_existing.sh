@@ -22,7 +22,7 @@ python3 -m simba.cli.main validate --model coordConv --data-root $DATA_ROOT --pr
 # Test-set predictions for BiasField
 python3 -m simba.cli.main validate --model biasField --data-root $DATA_ROOT --prefix $PREFIX --ckpt-dir $RUNS/wa_bs64_biasField_v4
 # Test-set predictions for GeoConv
-python3 -m simba.cli.main validate --model geoconv --data-root $DATA_ROOT --prefix $PREFIX --ckpt-dir $RUNS/wa_bs64_gc_v4
+# python3 -m simba.cli.main validate --model geoconv --data-root $DATA_ROOT --prefix $PREFIX --ckpt-dir $RUNS/wa_bs64_gc_v4
 
 # ---------------------------------------------------------------------------
 # 2. SIMBA on the test split (writes <run>/simba/; resumes if interrupted)
@@ -35,7 +35,7 @@ python3 -m simba.cli.main explain --model coordConv --ckpt-dir $RUNS/wa_bs64_coo
 # SIMBA for BiasField
 python3 -m simba.cli.main explain --model biasField --ckpt-dir $RUNS/wa_bs64_biasField_v4 $EXPLAIN_ARGS
 # SIMBA for GeoConv (unbatched, so much slower: roughly a minute per instance)
-python3 -m simba.cli.main explain --model geoconv --ckpt-dir $RUNS/wa_bs64_gc_v4 $EXPLAIN_ARGS
+# python3 -m simba.cli.main explain --model geoconv --ckpt-dir $RUNS/wa_bs64_gc_v4 $EXPLAIN_ARGS
 
 # ---------------------------------------------------------------------------
 # 3. Tables 2-5 and the effect-size table (written to tables/wa_v4/)
@@ -43,7 +43,7 @@ python3 -m simba.cli.main explain --model geoconv --ckpt-dir $RUNS/wa_bs64_gc_v4
 
 # Build all tables from the four runs' predictions and SIMBA results
 python3 -m simba.cli.main tables --out-dir tables/wa_v4 \
-  --run "DHS Western Africa Scores|Late Fusion|$RUN/wa__bs64_r18wc_v4" \
+  --run "DHS Western Africa Scores|Late Fusion|$RUN/wa_bs64_r18wc_v4" \
   --run "DHS Western Africa Scores|CoordConv|$RUNS/wa_bs64_coordConv_v4" \
-  --run "DHS Western Africa Scores|BiasField|$RUNS/wa_bs64_biasField_v4" \
-  --run "DHS Western Africa Scores|GeoConv|$RUNS/wa_bs64_gc_v4"
+  --run "DHS Western Africa Scores|BiasField|$RUNS/wa_bs64_biasField_v4"# \
+  # --run "DHS Western Africa Scores|GeoConv|$RUNS/wa_bs64_gc_v4"

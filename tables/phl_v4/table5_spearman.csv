@@ -1,4 +1,10 @@
 Dataset,Model,distance_km,N,spearman_rho,spearman_p
+PHL NAT Scores,Late Fusion,0.25,482,,
+PHL NAT Scores,Late Fusion,1.0,482,,
+PHL NAT Scores,Late Fusion,2.0,482,,
+PHL NAT Scores,Late Fusion,5.0,482,,
+PHL NAT Scores,Late Fusion,10.0,482,,
+PHL NAT Scores,Late Fusion,15.0,482,,
 PHL NAT Scores,CoordConv,0.25,482,-0.04262080872506753,0.35045182885547166
 PHL NAT Scores,CoordConv,1.0,482,-0.012060848250637177,0.7916936454012139
 PHL NAT Scores,CoordConv,2.0,482,0.039491716381487275,0.38697997817937335

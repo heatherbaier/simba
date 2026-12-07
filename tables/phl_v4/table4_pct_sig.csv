@@ -1,3 +1,4 @@
 Dataset,Model,N,0.25 km,1 km,2 km,5 km,10 km,15 km
+PHL NAT Scores,Late Fusion,482,0.0,0.0,0.0,0.0,0.0,0.0
 PHL NAT Scores,CoordConv,482,0.0,0.0,0.0,0.0,0.0,0.0
 PHL NAT Scores,BiasField,482,0.0,0.0,0.0,0.0,0.0,0.0
