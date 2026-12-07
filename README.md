@@ -31,16 +31,30 @@ python3 -m simba.cli.main train
 --batch-size 64
 ```
 
-Swap `--model` for any of the four architectures:
+Swap `--model` for any of the architectures:
 
-| Paper name | `--model` value |
-|---|---|
-| BiasField | `biasField` |
-| GeoConv | `geoconv` |
-| CoordConv | `coordConv` |
-| LateFusion | `r18_wc` |
+| Paper name | `--model` value | Where the coordinate enters |
+|---|---|---|
+| BiasField | `biasField` | bias added to the image features |
+| GeoConv | `geoconv` | generates the conv weights |
+| CoordConv | `coordConv` | two extra input channels |
+| LateFusion | `r18_wc` | MLP, concatenated before the last layer |
+| ViT-SatCLIP L10 / L40 | `vit_satclip_l10`, `vit_satclip_l40` | frozen SatCLIP embedding, concatenated at the head |
+| ViT CoordToken | `vit_coordtoken` | SatCLIP L=40 embedding as an extra ViT token |
 
 Set `--ckpt-dir` to whatever output directory you want for each run.
+
+`--head-lr` (a separate learning rate for everything outside the backbone) and `--patience` (early stopping) are optional and off by default; the paper's runs use neither.
+
+### ViT models
+
+The ViT models use timm's ImageNet ViT-S/16 (fine-tuned) and the location encoder from [SatCLIP](https://github.com/microsoft/satclip) (frozen). The first `train` downloads both from Hugging Face; if your GPU nodes have no internet, run step 0 of a replication script on a login node first. Images are resized to 224 like the CNNs, and converted from ImageNet normalization to the normalization the ViT weights expect.
+
+The SatCLIP location encoder (spherical harmonics + SIREN) is re-implemented in `simba/models/location_encoders.py` from SatCLIP commit `f02e1cd`, so the SatCLIP repo is not a dependency. It reproduces both of SatCLIP's spherical-harmonic conventions ("analytic", its default, and "closed-form"), and the loader reads which one each checkpoint used.
+
+The coordinate-token model can also use fixed spherical harmonics instead of SatCLIP (`ViTCoordToken(coord_encoder="sh")` in Python; there is no CLI flag for it).
+
+To check whether a trained model uses location at all, `validate --shuffle-coords` also predicts with each test image paired with another instance's coordinates and prints both MAEs.
 
 
 ## 4. Predict on the test split

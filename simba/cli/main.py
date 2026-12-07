@@ -31,6 +31,10 @@ def train(
     epochs: int = 2,
     lr: float = 1e-3,
     ckpt_dir: str = "artifacts/checkpoints",
+    head_lr: Optional[float] = typer.Option(None, help="Learning rate for everything outside the "
+                                            "backbone (default: --lr for all)"),
+    patience: Optional[int] = typer.Option(None, help="Stop after this many epochs without a "
+                                           "validation improvement (default: never)"),
 ):
     """Train a model; checkpoints and the val/test split are written to --ckpt-dir."""
     # GeoConv cannot batch coordinates: load one sample at a time and accumulate gradients.
@@ -39,7 +43,7 @@ def train(
     ds = JSONGeoAdapter(root_dir=data_root, ys_path=ys, coords_path=coords,
                         batch_size=loader_batch, ckpt_dir=ckpt_dir)
     mw = ModelRegistry.get(model)()
-    cfg = TrainConfig(epochs=epochs, lr=lr, ckpt_dir=ckpt_dir)
+    cfg = TrainConfig(epochs=epochs, lr=lr, ckpt_dir=ckpt_dir, head_lr=head_lr, patience=patience)
     Trainer(mw, ds, cfg, model, batch_size).fit()
 
 
@@ -52,11 +56,15 @@ def validate(
     ckpt_dir: str = typer.Option(..., help="Run directory with model_epoch*.torch and test_indices.txt"),
     device: str = "cuda",
     max_epoch: Optional[int] = typer.Option(None, help="Use the best checkpoint at or before this epoch"),
+    shuffle_coords: bool = typer.Option(False, help="Diagnostic: also predict with the test "
+                                        "coordinates randomly permuted across instances"),
 ):
     """Predict on the test split with the best checkpoint (no augmentation).
 
     Writes <ckpt-dir>/test_preds_epoch<N>.csv with columns name (image path), key
-    (image key as in <prefix>_coords.json), pred and label.
+    (image key as in <prefix>_coords.json), pred and label. With --shuffle-coords it adds
+    pred_shuffled (each image paired with another test instance's coordinates, seed 0) and
+    prints both MAEs: if they are about equal, the model makes little use of location.
     """
     device = _resolve_device(device)
     epoch, path = highest_epoch(ckpt_dir, max_epoch=max_epoch)
@@ -70,18 +78,28 @@ def validate(
     ds = SimbaJSONDataset(root_dir=data_root, ys_path=ys, coords_path=coords,
                           ckpt_dir=ckpt_dir, validate=True, train=False, augment=False)
 
+    perm = np.random.default_rng(0).permutation(len(ds)) if shuffle_coords else None
     rows = []
     with torch.no_grad():
         for i in tqdm.tqdm(range(len(ds)), desc=f"Predicting (epoch {epoch})"):
             item = ds[i]
             batch = {k: (v.to(device).unsqueeze(0) if hasattr(v, "to") else v) for k, v in item.items()}
             out = mw.forward(batch)
-            rows.append({"name": item["image_name"], "key": ds.items[i],
-                         "pred": float(out.reshape(-1)[0]), "label": float(item["label"])})
+            row = {"name": item["image_name"], "key": ds.items[i],
+                   "pred": float(out.reshape(-1)[0]), "label": float(item["label"])}
+            if perm is not None:
+                batch["coords"] = ds[int(perm[i])]["coords"].to(device).unsqueeze(0)
+                row["pred_shuffled"] = float(mw.forward(batch).reshape(-1)[0])
+            rows.append(row)
 
+    df = pd.DataFrame(rows)
     out_csv = os.path.join(ckpt_dir, f"test_preds_epoch{epoch}.csv")
-    pd.DataFrame(rows).to_csv(out_csv, index=False)
+    df.to_csv(out_csv, index=False)
     typer.echo(f"Wrote {len(rows)} predictions to {out_csv}")
+    if perm is not None:
+        mae = (df["pred"] - df["label"]).abs().mean()
+        mae_shuf = (df["pred_shuffled"] - df["label"]).abs().mean()
+        typer.echo(f"MAE with true coordinates {mae:.4f}; with shuffled coordinates {mae_shuf:.4f}")
 
 
 # ---------------------------------------------------------------------------

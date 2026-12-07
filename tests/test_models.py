@@ -64,3 +64,33 @@ def test_legacy_geoconv_checkpoint_loads(tmp_path):
 def test_unknown_setting_raises():
     with pytest.raises(TypeError, match="unknown settings"):
         LateFusionRegressor(not_a_setting=1)
+
+
+class _ToyAdapter:
+    def __init__(self):
+        torch.manual_seed(0)
+        self.batches = [_batch(2) for _ in range(2)]
+
+    def train_loader(self):
+        return self.batches
+
+    def val_loader(self):
+        return self.batches
+
+
+def test_patience_stops_training_and_logs(tmp_path):
+    from simba.training.trainer import Trainer, TrainConfig
+    class Frozen(LateFusionRegressor):        # lr 0 and frozen BatchNorm stats: val loss never improves
+        def build(self):
+            net = super().build()
+            for m in net.modules():
+                if isinstance(m, torch.nn.BatchNorm2d):
+                    m.momentum = 0.0
+            return net
+
+    mw = Frozen(pretrained=False)
+    cfg = TrainConfig(epochs=50, lr=0.0, ckpt_dir=str(tmp_path), patience=3, device="cpu")
+    Trainer(mw, _ToyAdapter(), cfg, "r18_wc", 2).fit()
+    log = (tmp_path / "records.txt").read_text()
+    assert "Early stop after epoch 3" in log and "Epoch 4/" not in log
+    assert sorted(p.name for p in tmp_path.glob("model_epoch*.torch")) == ["model_epoch0.torch"]
