@@ -1,19 +1,16 @@
-# src/simba/models/__init__.py
-from ..core.registries import ModelRegistry
+"""Models. Importing this package registers them in ``ModelRegistry`` under their CLI names:
 
-# Import concrete model classes
-from .resnet18 import ResNet18Classifier
-from .tang2015 import Tang2015Classifier  # or Tang2015Wrapper if that's your class name
-from .coordRegressor import CoordResNetRegressor  # or Tang2015Wrapper if that's your class name
-from .coordconv_resnet import CoordConvResNetRegressor  # noqa: F401
-from .biasfield_resnet import BiasFieldResNetRegressor  # noqa: F401
-from .geoconv import GeoConvNativeRegressor  # noqa: F401
+| Paper name | CLI name    | Class               |
+|------------|-------------|---------------------|
+| LateFusion | r18_wc      | LateFusionRegressor |
+| CoordConv  | coordConv   | CoordConvRegressor  |
+| BiasField  | biasField   | BiasFieldRegressor  |
+| GeoConv    | geoconv     | GeoConvRegressor    |
 
-
-# Register them under CLI-friendly names
-ModelRegistry.register("resnet18")(ResNet18Classifier)
-ModelRegistry.register("tang2015")(Tang2015Classifier)
-ModelRegistry.register("r18_wc")(CoordResNetRegressor)
-ModelRegistry.register("coordConv")(CoordConvResNetRegressor)
-ModelRegistry.register("biasField")(BiasFieldResNetRegressor)
-ModelRegistry.register("geoconv")(GeoConvNativeRegressor)
+See ``base.py`` for how to add a model.
+"""
+from .base import CoordRegressor  # noqa: F401
+from .late_fusion import LateFusionRegressor  # noqa: F401
+from .coordconv import CoordConvRegressor  # noqa: F401
+from .biasfield import BiasFieldRegressor  # noqa: F401
+from .geoconv import GeoConvRegressor  # noqa: F401

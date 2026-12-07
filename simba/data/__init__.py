@@ -1,2 +1,1 @@
-# Ensure adapters module runs and registers datasets
-from .adapters import *  # noqa: F401,F403
+from .adapters import JSONGeoAdapter, SimbaJSONDataset, resolve_json_paths  # noqa: F401

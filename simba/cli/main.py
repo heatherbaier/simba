@@ -8,7 +8,7 @@ import torch
 import tqdm
 import typer
 
-from ..core.registries import ModelRegistry, DatasetRegistry
+from ..core.registries import ModelRegistry
 from ..training.trainer import Trainer, TrainConfig
 from ..data.adapters import SimbaJSONDataset, JSONGeoAdapter, resolve_json_paths
 from ..data.instance_index import InstanceIndex
@@ -24,55 +24,29 @@ app = typer.Typer(help="SIMBA CLI")
 
 @app.command()
 def train(
-    model: str = "tang2015",
-    dataset: str = "json",   # 'json' triggers generic loader
-    data_root: str = typer.Option("", help="Folder containing JSONs and images"),
-    prefix: str = typer.Option("", help="Dataset prefix, e.g., 'phl' or 'western_africa'"),
-    with_neighbors: bool = False,
+    model: str = typer.Option(..., help="Registered model name, e.g. r18_wc, coordConv, biasField, geoconv"),
+    data_root: str = typer.Option(..., help="Folder containing <prefix>_ys.json and <prefix>_coords.json"),
+    prefix: str = typer.Option(..., help="Dataset prefix, e.g. 'phl' or 'western_africa'"),
     batch_size: int = 16,
     epochs: int = 2,
     lr: float = 1e-3,
     ckpt_dir: str = "artifacts/checkpoints",
 ):
-
-    saved_batch_size = batch_size
-    if model == "geoconv":
-        batch_size = 1
-
-    
-    print("WITH NEIGHBORS: ", with_neighbors)
-    # Build dataset
-    if dataset == "json":
-        if not data_root or not prefix:
-            raise typer.BadParameter("When dataset='json', you must pass --data-root and --prefix.")
-        ys, coords, dup = resolve_json_paths(data_root, prefix, with_neighbors=with_neighbors)
-        ds = JSONGeoAdapter(
-            root_dir=data_root,
-            ys_path=ys,
-            coords_path=coords,
-            dup_path=dup,
-            batch_size=batch_size,
-            ckpt_dir = ckpt_dir
-        )
-    else:
-        ds = DatasetRegistry.get(dataset)()
-
-    # Build model
+    """Train a model; checkpoints and the val/test split are written to --ckpt-dir."""
+    # GeoConv cannot batch coordinates: load one sample at a time and accumulate gradients.
+    loader_batch = 1 if model == "geoconv" else batch_size
+    ys, coords = resolve_json_paths(data_root, prefix)
+    ds = JSONGeoAdapter(root_dir=data_root, ys_path=ys, coords_path=coords,
+                        batch_size=loader_batch, ckpt_dir=ckpt_dir)
     mw = ModelRegistry.get(model)()
-
-    # Fail early if Tang model requires neighbors but user disabled it
-    if model == "tang2015" and not with_neighbors:
-        raise typer.BadParameter("Tang2015 model requires neighbors. Use --with-neighbors true.")
-
     cfg = TrainConfig(epochs=epochs, lr=lr, ckpt_dir=ckpt_dir)
-    Trainer(mw, ds, cfg, model, saved_batch_size).fit()
+    Trainer(mw, ds, cfg, model, batch_size).fit()
 
 
 
 @app.command()
 def validate(
     model: str = typer.Option(..., help="Registered model name, e.g. coordConv"),
-    dataset: str = typer.Option("json", help="Only 'json' is supported"),
     data_root: str = typer.Option(..., help="Folder containing the JSONs and images"),
     prefix: str = typer.Option(..., help="Dataset prefix, e.g. 'phl' or 'western_africa'"),
     ckpt_dir: str = typer.Option(..., help="Run directory with model_epoch*.torch and test_indices.txt"),
@@ -84,8 +58,6 @@ def validate(
     Writes <ckpt-dir>/test_preds_epoch<N>.csv with columns name (image path), key
     (image key as in <prefix>_coords.json), pred and label.
     """
-    if dataset != "json":
-        raise typer.BadParameter("Only --dataset json is supported.")
     device = _resolve_device(device)
     epoch, path = highest_epoch(ckpt_dir, max_epoch=max_epoch)
     if path is None:
@@ -94,8 +66,8 @@ def validate(
     mw.load(str(path))
     mw.net = mw.net.to(device).eval()
 
-    ys, coords, _ = resolve_json_paths(data_root, prefix, with_neighbors=False)
-    ds = SimbaJSONDataset(root_dir=data_root, ys_path=ys, coords_path=coords, dup_path=None,
+    ys, coords = resolve_json_paths(data_root, prefix)
+    ds = SimbaJSONDataset(root_dir=data_root, ys_path=ys, coords_path=coords,
                           ckpt_dir=ckpt_dir, validate=True, train=False, augment=False)
 
     rows = []
@@ -128,8 +100,6 @@ def _resolve_device(device: str) -> str:
 
 
 def _load_net(model: str, ckpt_dir: str, device: str):
-    if model == "tang2015":
-        raise typer.BadParameter("SIMBA explain does not support tang2015 (needs neighbor images).")
     epoch, path = highest_epoch(ckpt_dir)
     if path is None:
         raise typer.BadParameter(f"No model_epoch*.torch checkpoint in {ckpt_dir}")
@@ -150,8 +120,8 @@ def _eval_dataset_and_pool(data_root: str, prefix: str, ckpt_dir: str, split: st
     """Dataset over `split` with no augmentation, plus the null-location pool as (lat, lon)."""
     if not data_root or not prefix:
         raise typer.BadParameter("Pass --data-root and --prefix.")
-    ys, coords, _ = resolve_json_paths(data_root, prefix, with_neighbors=False)
-    ds = SimbaJSONDataset(root_dir=data_root, ys_path=ys, coords_path=coords, dup_path=None,
+    ys, coords = resolve_json_paths(data_root, prefix)
+    ds = SimbaJSONDataset(root_dir=data_root, ys_path=ys, coords_path=coords,
                           train=False, augment=False)
     all_items = list(ds.items)
 
@@ -281,7 +251,7 @@ def explain_instance_cmd(
 
     if name is None:
         q_lat, q_lon = (float(x) for x in input_coords.split(","))
-        ys, coords, _ = resolve_json_paths(data_root, prefix, with_neighbors=False)
+        ys, coords = resolve_json_paths(data_root, prefix)
         name = str(InstanceIndex(coords).nearest(q_lat, q_lon)[0][0])
     if name not in ds.coords:
         raise typer.BadParameter(f"{name} not in {prefix}_coords.json")

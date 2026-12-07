@@ -24,7 +24,6 @@ Use the following line to train an individual model. The code requires access to
 ```
 python3 -m simba.cli.main train
 --model biasField
---dataset json
 --data-root ./data/
 --prefix phl
 --ckpt-dir ./artifacts/bf_v1
@@ -110,4 +109,24 @@ Writes these CSVs, numbered as in the manuscript:
 
 Tests: `python3 -m pytest tests`.
 
-The null used for the submitted manuscript (Rayleigh jitter around the observed coordinate) is in `simba/explain/simba.py`. It is kept only so those numbers can be reproduced.
+## Adding a model
+
+Models live in `simba/models/`, one file each, and share `CoordRegressor` in `simba/models/base.py`. A model is a network with `forward(image, coords) -> [B, 1]`, where `coords` is `[B, 2]` as `(lat, lon)` in degrees. To add one:
+
+```python
+from simba.core.registries import ModelRegistry
+from simba.models.base import CoordRegressor
+
+@ModelRegistry.register("my_model")          # the name used with --model
+class MyModelRegressor(CoordRegressor):
+    DEFAULTS = {"pretrained": True}           # every hyperparameter, with its default
+
+    def build_net(self):
+        return MyNet(**self.cfg)
+```
+
+Then import the module in `simba/models/__init__.py`. Saving, strict loading, the L1 loss and prediction come from the base class. `encode_coords` and `resnet_backbone` in `base.py` are shared helpers.
+
+Checkpoints hold the weights and the model's settings. Loading is strict: if a checkpoint has missing, extra or wrongly shaped weights, `load` raises an error that lists them, rather than silently leaving those weights random.
+
+The original null used for the submitted manuscript (Rayleigh jitter around the observed coordinate, `simba/explain/simba.py`) has been removed; it is in git history at commit 36520a5.

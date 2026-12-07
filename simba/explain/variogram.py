@@ -20,9 +20,10 @@ Implements the method of the paper (Sections 3.1-3.4):
 All coordinates in this module are ``(lat, lon)`` in degrees, matching what
 ``SimbaJSONDataset`` returns and what the models take as input.
 
-This replaces the null in ``simba.explain.simba.Simba``, which used truncated
-Rayleigh jitter around the *observed* coordinate. That class is kept only so
-the numbers in the submitted manuscript can be reproduced.
+This replaces the null in the original ``simba.explain.simba.Simba``, which
+used truncated Rayleigh jitter around the *observed* coordinate. That class
+has been removed; it is in git history (commit 36520a5) if the submitted
+manuscript's numbers need to be reproduced.
 """
 from __future__ import annotations
 

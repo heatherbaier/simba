@@ -8,8 +8,7 @@ from PIL import Image
 from typer.testing import CliRunner
 
 from simba.cli.main import app
-from simba.models.coordRegressor import CoordResNetRegressor
-from simba.models.geoconv import GeoConvNativeRegressor
+from simba.models import GeoConvRegressor, LateFusionRegressor
 
 runner = CliRunner()
 ARGS = ["--prefix", "toy", "--distances", "1,5", "--m", "2", "--n-null", "5", "--device", "cpu"]
@@ -48,7 +47,7 @@ def _run(model, data, ckpt, *extra):
 
 def test_explain_late_fusion_writes_results_and_resumes(toy_run):
     data, make_ckpt = toy_run
-    ckpt = make_ckpt(CoordResNetRegressor(pretrained=False), "lf")
+    ckpt = make_ckpt(LateFusionRegressor(pretrained=False), "lf")
 
     r = _run("r18_wc", data, ckpt, "--max-instances", "2")
     assert r.exit_code == 0, r.output
@@ -73,7 +72,7 @@ def test_explain_late_fusion_writes_results_and_resumes(toy_run):
 
 def test_validate_then_explain_then_tables(toy_run, tmp_path):
     data, make_ckpt = toy_run
-    ckpt = make_ckpt(CoordResNetRegressor(pretrained=False), "full")
+    ckpt = make_ckpt(LateFusionRegressor(pretrained=False), "full")
     r = runner.invoke(app, ["validate", "--model", "r18_wc", "--data-root", str(data), "--prefix", "toy",
                             "--ckpt-dir", str(ckpt), "--device", "cpu"])
     assert r.exit_code == 0, r.output
@@ -99,7 +98,7 @@ def test_validate_then_explain_then_tables(toy_run, tmp_path):
 
 def test_explain_geoconv_runs_unbatched(toy_run):
     data, make_ckpt = toy_run
-    ckpt = make_ckpt(GeoConvNativeRegressor(), "gc")
+    ckpt = make_ckpt(GeoConvRegressor(), "gc")
     r = _run("geoconv", data, ckpt, "--max-instances", "1")
     assert r.exit_code == 0, r.output
     assert len(pd.read_csv(ckpt / "simba" / "local_results.csv")) == 2
@@ -107,7 +106,7 @@ def test_explain_geoconv_runs_unbatched(toy_run):
 
 def test_explain_instance_by_coordinates(toy_run):
     data, make_ckpt = toy_run
-    ckpt = make_ckpt(CoordResNetRegressor(pretrained=False), "lf1")
+    ckpt = make_ckpt(LateFusionRegressor(pretrained=False), "lf1")
     coords = json.loads((data / "toy_coords.json").read_text())
     lon, lat = coords["007.png"]
     r = runner.invoke(app, ["explain-instance", "--model", "r18_wc", "--ckpt-dir", str(ckpt),
