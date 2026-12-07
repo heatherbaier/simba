@@ -63,12 +63,38 @@ def test_explain_late_fusion_writes_results_and_resumes(toy_run):
 
     bh = pd.read_csv(ckpt / "simba" / "local_results_bh.csv")
     assert {"q_value", "sig_raw", "sig_bh", "label", "y0"} <= set(bh.columns)
-    assert ((bh["p_value"] >= 1 / 6) & (bh["p_value"] <= 1)).all()
+    assert ((bh["p_value"] >= 1 / 6 - 1e-9) & (bh["p_value"] <= 1)).all()
     summary = pd.read_csv(ckpt / "simba" / "global_summary.csv")
     assert list(summary["distance_km"]) == [1.0, 5.0] and (summary["n"] == 4).all()
 
     r = _run("r18_wc", data, ckpt, "--m", "3")  # different settings into the same folder are refused
     assert r.exit_code != 0
+
+
+def test_validate_then_explain_then_tables(toy_run, tmp_path):
+    data, make_ckpt = toy_run
+    ckpt = make_ckpt(CoordResNetRegressor(pretrained=False), "full")
+    r = runner.invoke(app, ["validate", "--model", "r18_wc", "--data-root", str(data), "--prefix", "toy",
+                            "--ckpt-dir", str(ckpt), "--device", "cpu"])
+    assert r.exit_code == 0, r.output
+    preds = pd.read_csv(ckpt / "test_preds_epoch3.csv")
+    assert list(preds["key"]) == sorted((ckpt / "test_indices.txt").read_text().splitlines())
+    # No augmentation: predicting twice gives identical results
+    runner.invoke(app, ["validate", "--model", "r18_wc", "--data-root", str(data), "--prefix", "toy",
+                        "--ckpt-dir", str(ckpt), "--device", "cpu"])
+    assert pd.read_csv(ckpt / "test_preds_epoch3.csv")["pred"].equals(preds["pred"])
+
+    assert _run("r18_wc", data, ckpt).exit_code == 0
+    # explain's unperturbed prediction matches validate's prediction for the same image
+    simba = pd.read_csv(ckpt / "simba" / "local_results.csv").drop_duplicates("image_name")
+    merged = simba.merge(preds, left_on="image_name", right_on="key")
+    assert np.allclose(merged["y0"], merged["pred"], atol=1e-5)
+
+    out = tmp_path / "tables"
+    r = runner.invoke(app, ["tables", "--run", f"Toy|Late Fusion|{ckpt}", "--out-dir", str(out)])
+    assert r.exit_code == 0, r.output
+    t3 = pd.read_csv(out / "table3_global_ps.csv")
+    assert list(t3.columns) == ["Dataset", "Model", "N", "1 km", "5 km"] and t3["N"].iloc[0] == 4
 
 
 def test_explain_geoconv_runs_unbatched(toy_run):

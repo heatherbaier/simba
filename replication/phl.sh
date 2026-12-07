@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
-# Replicates the Philippines NAT analysis (paper: "PHL NAT Scores"), from training to SIMBA.
+# Replicates the Philippines NAT analysis (paper: "PHL NAT Scores"), from training to SIMBA and tables.
 # Run from the repository root:  bash replication/phl.sh
 # Needs a GPU, `pip install -r requirements.txt`, and the Planet imagery in $DATA_ROOT (see README).
-#
-# Known issues still open (see the paper/code change log):
-#   - `validate` evaluates augmented test images, so Table 2 accuracy is not yet final.
-#   - No script yet builds Tables 2-5 from the new SIMBA outputs.
 set -euo pipefail
 
 DATA_ROOT=./data          # phl_coords.json, phl_ys.json and the .tiff images
@@ -40,8 +36,8 @@ mkdir -p $OUT/phl_geoconv
 python3 -m simba.cli.main train --model geoconv --ckpt-dir $OUT/phl_geoconv $TRAIN_ARGS
 
 # ---------------------------------------------------------------------------
-# 2. Predict on the test split with the best checkpoint (Table 2 inputs).
-#    Writes epoch<N>_preds.csv (name, pred, label) to each run folder.
+# 2. Predict on the test split with the best checkpoint, without augmentation
+#    (Table 2 inputs). Writes test_preds_epoch<N>.csv (name, key, pred, label).
 # ---------------------------------------------------------------------------
 
 # Test-set predictions for LateFusion
@@ -70,6 +66,12 @@ python3 -m simba.cli.main explain --model biasField --ckpt-dir $OUT/phl_biasFiel
 python3 -m simba.cli.main explain --model geoconv --ckpt-dir $OUT/phl_geoconv $EXPLAIN_ARGS
 
 # ---------------------------------------------------------------------------
-# 4. Tables (TODO): build Tables 2-5 from <run>/epoch*_preds.csv and
-#    <run>/simba/local_results_bh.csv once the table script is rewritten.
+# 4. Tables 2-5 and the effect-size table (written to tables/phl/).
 # ---------------------------------------------------------------------------
+
+# Build all tables from the four runs' predictions and SIMBA results
+python3 -m simba.cli.main tables --out-dir tables/phl \
+  --run "PHL NAT Scores|Late Fusion|$OUT/phl_r18_wc" \
+  --run "PHL NAT Scores|CoordConv|$OUT/phl_coordConv" \
+  --run "PHL NAT Scores|BiasField|$OUT/phl_biasField" \
+  --run "PHL NAT Scores|GeoConv|$OUT/phl_geoconv"

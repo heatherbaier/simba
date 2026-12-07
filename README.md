@@ -44,7 +44,15 @@ Swap `--model` for any of the four architectures:
 Set `--ckpt-dir` to whatever output directory you want for each run.
 
 
-## 4. Run SIMBA
+## 4. Predict on the test split
+
+```
+python3 -m simba.cli.main validate --model biasField --data-root ./data/ --prefix phl --ckpt-dir ./artifacts/bf_v1
+```
+
+Uses the best checkpoint (the highest `model_epoch<N>.torch`) and unaugmented test images, and writes `test_preds_epoch<N>.csv` (`name, key, pred, label`) to the run folder.
+
+## 5. Run SIMBA
 
 Install dependencies with `pip install -r requirements.txt`. Then run SIMBA over the test split of a trained model:
 
@@ -79,6 +87,26 @@ One instance, with a plot:
 python3 -m simba.cli.main explain-instance --model biasField --ckpt-dir ./artifacts/bf_v1 \
   --data-root ./data/ --prefix phl --input-coords 14.608,121.009
 ```
+
+## 6. Build the paper tables
+
+```
+python3 -m simba.cli.main tables --out-dir tables/phl \
+  --run "PHL NAT Scores|BiasField|./artifacts/bf_v1" \
+  --run "PHL NAT Scores|CoordConv|./artifacts/cc_v1"
+```
+
+Writes these CSVs, numbered as in the manuscript:
+- `table2_accuracy`: R², MAE and MSE from `validate`.
+- `table3_global_ps`: mean γ per distance.
+- `table4_pct_sig`: BH-corrected % significant; `table4_pct_sig_raw` is uncorrected.
+- `table5_spearman`: ρ and p-value between γ and absolute error.
+- `effect_size`: RMS prediction shift √(mean 2γ), and that shift as a % of MAE on the explained instances.
+- `all_per_distance`: everything above in one long table.
+
+## Replication scripts
+
+`replication/phl.sh` and `replication/dhs.sh` run the whole pipeline (train → validate → explain → tables) for the four paper models. `replication/phl_rerun_existing.sh` reruns validate, explain and tables on the already-trained PHL checkpoints, without retraining.
 
 Tests: `python3 -m pytest tests`.
 
