@@ -1,6 +1,6 @@
 import json
 import os
-from typing import Optional
+from typing import List, Optional
 
 import numpy as np
 import pandas as pd
@@ -70,74 +70,46 @@ def train(
 
 
 @app.command()
-def validate(model: str = "tang2015",
-             dataset: str = "json",   # 'json' triggers generic loader
-             data_root: str = typer.Option("", help="Folder containing JSONs and images"),
-             prefix: str = typer.Option("", help="Dataset prefix, e.g., 'phl' or 'western_africa'"),
-             with_neighbors: bool = True,
-             ckpt_dir: str = "artifacts/checkpoints",
-             device = "cuda",
-             max_epoch = None):
+def validate(
+    model: str = typer.Option(..., help="Registered model name, e.g. coordConv"),
+    dataset: str = typer.Option("json", help="Only 'json' is supported"),
+    data_root: str = typer.Option(..., help="Folder containing the JSONs and images"),
+    prefix: str = typer.Option(..., help="Dataset prefix, e.g. 'phl' or 'western_africa'"),
+    ckpt_dir: str = typer.Option(..., help="Run directory with model_epoch*.torch and test_indices.txt"),
+    device: str = "cuda",
+    max_epoch: Optional[int] = typer.Option(None, help="Use the best checkpoint at or before this epoch"),
+):
+    """Predict on the test split with the best checkpoint (no augmentation).
 
-    with_neighbors = False
-
-    # Load trained model
-    mw = ModelRegistry.get(model)()#.build()
-    epoch, path = highest_epoch(ckpt_dir)
-    print(epoch, path)
-    mw.load(path)
-
-    # Build dataset    
-    if dataset == "json":
-        if not data_root or not prefix:
-            raise typer.BadParameter("When dataset='json', you must pass --data-root and --prefix.")
-        ys, coords, dup = resolve_json_paths(data_root, prefix, with_neighbors=with_neighbors)
-        ds = SimbaJSONDataset(
-            root_dir=data_root,
-            ys_path=ys,
-            coords_path=coords,
-            dup_path=dup,
-            ckpt_dir = ckpt_dir,
-            validate = True,
-            
-        )
-    else:
-        ds = DatasetRegistry.get(dataset)()
-
-
+    Writes <ckpt-dir>/test_preds_epoch<N>.csv with columns name (image path), key
+    (image key as in <prefix>_coords.json), pred and label.
+    """
+    if dataset != "json":
+        raise typer.BadParameter("Only --dataset json is supported.")
+    device = _resolve_device(device)
+    epoch, path = highest_epoch(ckpt_dir, max_epoch=max_epoch)
+    if path is None:
+        raise typer.BadParameter(f"No model_epoch*.torch checkpoint in {ckpt_dir}")
+    mw = ModelRegistry.get(model)()
+    mw.load(str(path))
     mw.net = mw.net.to(device).eval()
-    
 
-    imnames, preds, labels = [], [], []
-    for c, batch in tqdm.tqdm(enumerate(ds), desc = "Validating"):
+    ys, coords, _ = resolve_json_paths(data_root, prefix, with_neighbors=False)
+    ds = SimbaJSONDataset(root_dir=data_root, ys_path=ys, coords_path=coords, dup_path=None,
+                          ckpt_dir=ckpt_dir, validate=True, train=False, augment=False)
 
-        batch = {k: (v.to(device).unsqueeze(0) if hasattr(v, "to") else v) for k,v in batch.items()}
+    rows = []
+    with torch.no_grad():
+        for i in tqdm.tqdm(range(len(ds)), desc=f"Predicting (epoch {epoch})"):
+            item = ds[i]
+            batch = {k: (v.to(device).unsqueeze(0) if hasattr(v, "to") else v) for k, v in item.items()}
+            out = mw.forward(batch)
+            rows.append({"name": item["image_name"], "key": ds.items[i],
+                         "pred": float(out.reshape(-1)[0]), "label": float(item["label"])})
 
-        out = mw.forward(batch)
-        
-        # print(, batch["label"])
-
-        imnames.append(batch["image_name"])
-        preds.append(out.item())
-        labels.append(batch["label"].item())
-
-        # print(imnames, preds, labels)
-        
-        
-        if c % 10:
-            df = pd.DataFrame()
-            df["name"], df["pred"], df["label"] = imnames, preds, labels
-            df.to_csv(os.path.join(ckpt_dir, f"epoch{epoch}_preds.csv"))
-
-        df = pd.DataFrame()
-        df["name"], df["pred"], df["label"] = imnames, preds, labels
-        df.to_csv(os.path.join(ckpt_dir, f"epoch{epoch}_preds.csv"))  
-
-        # print(c, len(ds), end = "\r")
-        
-        
-        # print(i)
-        # break
+    out_csv = os.path.join(ckpt_dir, f"test_preds_epoch{epoch}.csv")
+    pd.DataFrame(rows).to_csv(out_csv, index=False)
+    typer.echo(f"Wrote {len(rows)} predictions to {out_csv}")
 
 
 # ---------------------------------------------------------------------------
@@ -327,6 +299,31 @@ def explain_instance_cmd(
     plot_local_variogram(res, os.path.join(out_dir, f"{stem}.png"), alpha=alpha, title=stem)
     typer.echo(f"{name} ({lat:.5f}, {lon:.5f}), y0 = {res['y0'].iloc[0]:.6g}")
     typer.echo(res.drop(columns="y0").to_string(index=False))
+
+
+# ---------------------------------------------------------------------------
+# Paper tables
+# ---------------------------------------------------------------------------
+
+@app.command("tables")
+def tables_cmd(
+    run: List[str] = typer.Option(..., help="'Dataset|Model|run_dir'; repeat once per trained model, in table order"),
+    out_dir: str = typer.Option("tables", help="Folder for the table CSVs"),
+):
+    """Build Tables 2-5 and the effect-size table from validate + explain outputs.
+
+    Example:
+      tables --run "PHL NAT Scores|Late Fusion|artifacts/phl_r18_wc" \\
+             --run "PHL NAT Scores|CoordConv|artifacts/phl_coordConv"
+    """
+    from ..analysis.tables import Run, build_tables, write_tables
+
+    tables = build_tables([Run.parse(r) for r in run])
+    for p in write_tables(tables, out_dir):
+        typer.echo(f"Wrote {p}")
+    with pd.option_context("display.width", 200, "display.max_columns", 20):
+        for name in ("table2_accuracy", "table3_global_ps", "table4_pct_sig"):
+            typer.echo(f"\n{name}\n{tables[name].to_string(index=False)}")
 
 
 if __name__ == "__main__":

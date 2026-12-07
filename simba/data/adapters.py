@@ -251,7 +251,7 @@ class SimbaJSONDataset(Dataset):
             p = os.path.join(ckpt_dir, "test_indices.txt")
             with open(p, "r") as f:
                 test_names = f.read().splitlines()
-                self.items = list(set(self.items) & set(test_names))
+                self.items = sorted(set(self.items) & set(test_names))
 
             print(len(self.items))
 

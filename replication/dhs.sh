@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# Replicates the Western Africa DHS wealth analysis (paper: "DHS Wealth Index"), from training to SIMBA.
+# Replicates the Western Africa DHS wealth analysis (paper: "DHS Wealth Index"), from training to SIMBA and tables.
 # Run from the repository root:  bash replication/dhs.sh
 # Needs a GPU, `pip install -r requirements.txt`, and the Planet imagery in $DATA_ROOT (see README).
 #
 # Known issues still open (see the paper/code change log):
-#   - `validate` evaluates augmented test images, so Table 2 accuracy is not yet final.
-#   - No script yet builds Tables 2-5 from the new SIMBA outputs.
 #   - The train/val/test split is per instance, not per DHS cluster, so the 10 samples
 #     of a cluster can land on both sides of the split (leakage).
 #   - The paper explained a subsample of the DHS test set; this script runs the full
@@ -45,8 +43,8 @@ mkdir -p $OUT/dhs_geoconv
 python3 -m simba.cli.main train --model geoconv --ckpt-dir $OUT/dhs_geoconv $TRAIN_ARGS
 
 # ---------------------------------------------------------------------------
-# 2. Predict on the test split with the best checkpoint (Table 2 inputs).
-#    Writes epoch<N>_preds.csv (name, pred, label) to each run folder.
+# 2. Predict on the test split with the best checkpoint, without augmentation
+#    (Table 2 inputs). Writes test_preds_epoch<N>.csv (name, key, pred, label).
 # ---------------------------------------------------------------------------
 
 # Test-set predictions for LateFusion
@@ -75,6 +73,12 @@ python3 -m simba.cli.main explain --model biasField --ckpt-dir $OUT/dhs_biasFiel
 python3 -m simba.cli.main explain --model geoconv --ckpt-dir $OUT/dhs_geoconv $EXPLAIN_ARGS
 
 # ---------------------------------------------------------------------------
-# 4. Tables (TODO): build Tables 2-5 from <run>/epoch*_preds.csv and
-#    <run>/simba/local_results_bh.csv once the table script is rewritten.
+# 4. Tables 2-5 and the effect-size table (written to tables/dhs/).
 # ---------------------------------------------------------------------------
+
+# Build all tables from the four runs' predictions and SIMBA results
+python3 -m simba.cli.main tables --out-dir tables/dhs \
+  --run "DHS Wealth Index|Late Fusion|$OUT/dhs_r18_wc" \
+  --run "DHS Wealth Index|CoordConv|$OUT/dhs_coordConv" \
+  --run "DHS Wealth Index|BiasField|$OUT/dhs_biasField" \
+  --run "DHS Wealth Index|GeoConv|$OUT/dhs_geoconv"
