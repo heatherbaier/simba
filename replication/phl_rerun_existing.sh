@@ -6,8 +6,8 @@
 # new ones go to test_preds_epoch<N>.csv and simba/.
 set -euo pipefail
 
-DATA_ROOT=/scratch/hbaier/data_jsons                 # EDIT: folder with phl_coords.json, phl_ys.json and images
-RUNS=/home/hbaier/projects/simba_v1/artifacts        # EDIT: folder holding the phl_bs64_*_v4 run folders
+DATA_ROOT=/data/hbaier/data_jsons                 # EDIT: folder with phl_coords.json, phl_ys.json and images
+RUNS=/data/hbaier/simba/artifacts        # EDIT: folder holding the phl_bs64_*_v4 run folders
 PREFIX=phl
 EXPLAIN_ARGS="--data-root $DATA_ROOT --prefix $PREFIX --split test --distances 0.25,1,2,5,10,15 --m 16 --n-null 100 --seed 0"
 
