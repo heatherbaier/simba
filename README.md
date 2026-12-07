@@ -44,13 +44,42 @@ Swap `--model` for any of the four architectures:
 Set `--ckpt-dir` to whatever output directory you want for each run.
 
 
-## 4. Run SIMBA local
+## 4. Run SIMBA
 
-Use the following line to create local SIMBA variograms. Average all variogram data to create the global variogram.
+Install dependencies with `pip install -r requirements.txt`. Then run SIMBA over the test split of a trained model:
 
 ```
-python3 explain_all_local.py 
---ckpt-dir ./artifacts/bf_v1
---prefix phl
---model biasField
+python3 -m simba.cli.main explain \
+  --model biasField \
+  --ckpt-dir ./artifacts/bf_v1 \
+  --data-root ./data/ \
+  --prefix phl
 ```
+
+For each test instance this computes the local variogram (paper Eq. 4) and compares it with a location-randomized null (Eqs. 6–9):
+
+- **Perturbations:** `--m` random bearings (default 16) at each radius in `--distances` (default `0.25,1,2,5,10,15` km). Points are moved along great circles on the sphere, so each perturbed point is exactly *h* km away.
+- **Null:** `--n-null` replications (R, default 100). Each one pairs the same image with a random location drawn from the coordinates of other dataset instances (`--null-pool all`, or `train` for training locations only). Locations closer than `--null-exclude-km` (default: the largest radius) are never drawn.
+- **Significance:** p = (1 + #{null ≥ observed}) / (R + 1). Benjamini–Hochberg q-values are computed across instances at each distance.
+
+Results go to `<ckpt-dir>/simba/`:
+
+| File | Contents |
+|---|---|
+| `config.json` | Settings and checkpoint used. A rerun with different settings into the same folder is refused. |
+| `local_results.csv` | One row per instance × distance: `image_name, lat, lon, label, distance_km, y0` (unperturbed prediction), `gamma`, `null_mean`, `null_q95`, `p_value`. Rows are appended as instances finish, so an interrupted run resumes where it stopped. |
+| `local_results_bh.csv` | The same, plus `q_value`, `sig_raw` (p < α) and `sig_bh` (q < α). |
+| `global_summary.csv` | Global variogram (Eq. 5) and % significant (Eq. 10), raw and BH-corrected, per distance. |
+
+`--max-instances 20` gives a quick check. Cost per instance is about (R + 1)(1 + D·m) forward passes, roughly 9,800 with the defaults. These are batched (`--coord-batch`), except for GeoConv, whose hypernetwork can't take several coordinates in one batch.
+
+One instance, with a plot:
+
+```
+python3 -m simba.cli.main explain-instance --model biasField --ckpt-dir ./artifacts/bf_v1 \
+  --data-root ./data/ --prefix phl --input-coords 14.608,121.009
+```
+
+Tests: `python3 -m pytest tests`.
+
+The null used for the submitted manuscript (Rayleigh jitter around the observed coordinate) is in `simba/explain/simba.py`. It is kept only so those numbers can be reproduced.
