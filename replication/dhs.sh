@@ -3,12 +3,11 @@
 # Run from the repository root:  bash replication/dhs.sh
 # Needs a GPU, `pip install -r requirements.txt`, and the Planet imagery in $DATA_ROOT (see README).
 #
-# Known issues still open (see the paper/code change log):
-#   - The train/val/test split is per instance, not per DHS cluster, so the 10 samples
-#     of a cluster can land on both sides of the split (leakage).
-#   - The paper explained a subsample of the DHS test set; this script runs the full
-#     test split (~9,500 instances). GeoConv alone may take days; add e.g.
-#     --max-instances 1268 to the explain lines for a quicker run.
+# Data note: western_africa_ys.json labels only the first image (_1) of each DHS cluster, so the
+# code uses 12,671 instances, one per cluster (80/10/10 split: 10,136 / 1,267 / 1,268). The other
+# nine sampled images per cluster appear only in western_africa_coords.json and are not used.
+# SIMBA on the 1,268 test instances: a few seconds each for the batched models, roughly a
+# minute each for GeoConv (about a day in total for GeoConv).
 set -euo pipefail
 
 DATA_ROOT=./data          # western_africa_coords.json, western_africa_ys.json and the .tiff images
