@@ -94,10 +94,21 @@ def make_predict_fn(net, image, device: str = "cpu", max_batch: int = 256) -> Pr
     ``max_batch`` with the image repeated along the batch dimension. Use
     ``max_batch=1`` for models that cannot take different coordinates in one
     batch (GeoConv: its hypernetwork emits one set of weights per call).
+
+    If ``net`` has ``encode_image`` and ``predict_from_embeddings`` (the ViT late-fusion
+    models), the image is embedded once and only the coordinate path is re-run.
+    Inference stays in float32: semivariances can be ~1e-6, below half-precision noise.
     """
     import torch
 
     img = image.to(device).unsqueeze(0)
+
+    # Late-fusion models that expose encode_image / predict_from_embeddings: the image is
+    # fixed, so embed it once and re-run only the coordinate path (same outputs, much faster).
+    cached = hasattr(net, "encode_image") and hasattr(net, "predict_from_embeddings")
+    if cached:
+        with torch.no_grad():
+            z_img = net.encode_image(img)
 
     @torch.no_grad()
     def predict(coords: np.ndarray) -> np.ndarray:
@@ -105,7 +116,10 @@ def make_predict_fn(net, image, device: str = "cpu", max_batch: int = 256) -> Pr
         out = np.empty(len(coords), dtype=np.float64)
         for s in range(0, len(coords), max_batch):
             c = torch.from_numpy(coords[s:s + max_batch]).to(device)
-            y = net(img.expand(len(c), *img.shape[1:]), c)
+            if cached:
+                y = net.predict_from_embeddings(z_img.expand(len(c), *z_img.shape[1:]), c)
+            else:
+                y = net(img.expand(len(c), *img.shape[1:]), c)
             y = y.reshape(len(c), -1)
             if y.shape[1] != 1:
                 raise ValueError(f"SIMBA expects one scalar output per instance, got shape {tuple(y.shape)}")

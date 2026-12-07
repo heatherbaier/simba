@@ -3,9 +3,19 @@
 Each improvement saves ``<ckpt_dir>/model_epoch<N>.torch``, so the highest
 epoch number is the best checkpoint (``highest_epoch`` relies on this).
 Per-epoch losses are appended to ``<ckpt_dir>/records.txt``.
+
+Two options, both off by default (the paper's CNNs were trained without them):
+
+* ``head_lr``: train ``net.backbone`` at ``lr`` and every other trainable
+  parameter (heads, coordinate layers) at ``head_lr``.
+* ``patience``: stop after this many epochs without a validation improvement.
+
+Frozen parameters (``requires_grad=False``, e.g. the SatCLIP encoder) are not
+given to the optimizer.
 """
 import os
 from dataclasses import dataclass
+from typing import Optional
 
 import torch
 import tqdm
@@ -20,6 +30,8 @@ class TrainConfig:
     lr: float = 1e-5
     device: str = "cuda" if torch.cuda.is_available() else "cpu"
     ckpt_dir: str = "artifacts/checkpoints"
+    head_lr: Optional[float] = None
+    patience: Optional[int] = None
 
 
 class Trainer:
@@ -31,9 +43,22 @@ class Trainer:
         self.ds = dataset_adapter
         self.cfg = cfg
         self.net = self.mw.build().to(cfg.device)
-        self.opt = torch.optim.Adam(self.net.parameters(), lr=cfg.lr)
+        self.opt = torch.optim.Adam(self._param_groups(), lr=cfg.lr)
         self.model_name = model_name
         self.batch_size = batch_size
+
+    def _param_groups(self):
+        trainable = [p for p in self.net.parameters() if p.requires_grad]
+        if self.cfg.head_lr is None:
+            return [{"params": trainable}]
+        backbone = getattr(self.net, "backbone", None)
+        if backbone is None:
+            raise ValueError(f"head_lr needs a model with a .backbone; {type(self.net).__name__} has none")
+        in_backbone = {id(p) for p in backbone.parameters()}
+        return [
+            {"params": [p for p in trainable if id(p) in in_backbone], "lr": self.cfg.lr},
+            {"params": [p for p in trainable if id(p) not in in_backbone], "lr": self.cfg.head_lr},
+        ]
 
     def _log(self, text: str) -> None:
         with open(os.path.join(self.cfg.ckpt_dir, "records.txt"), "a") as f:
@@ -44,7 +69,7 @@ class Trainer:
 
     def fit(self) -> None:
         os.makedirs(self.cfg.ckpt_dir, exist_ok=True)
-        best_loss = float("inf")
+        best_loss, best_ep = float("inf"), -1
         for ep in range(self.cfg.epochs):
             self._log(f"Epoch {ep}/{self.cfg.epochs - 1}\n----------\n")
 
@@ -61,8 +86,8 @@ class Trainer:
                 if self.model_name != "geoconv" or (c % self.batch_size == 0 and c != 0):
                     self.opt.step()
                     self.opt.zero_grad(set_to_none=True)
-                pbar.set_postfix(loss=float(loss))
                 running_train += loss.item()
+                pbar.set_postfix(loss=running_train / (c + 1))
 
             # Validation
             self.net.eval()
@@ -78,7 +103,11 @@ class Trainer:
             self._log(f"Training Loss: {train_loss:.4f}\nValidation Loss: {val_loss:.4f}\n")
 
             if val_loss < best_loss:
-                best_loss = val_loss
+                best_loss, best_ep = val_loss, ep
                 self.mw.save(os.path.join(self.cfg.ckpt_dir, f"model_epoch{ep}.torch"))
+            elif self.cfg.patience is not None and ep - best_ep >= self.cfg.patience:
+                self._log(f"Early stop after epoch {ep}: no improvement for {self.cfg.patience} epochs "
+                          f"(best epoch {best_ep})\n")
+                break
 
         print(f"Checkpoints in {self.cfg.ckpt_dir}")

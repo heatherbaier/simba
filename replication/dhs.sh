@@ -17,7 +17,16 @@ TRAIN_ARGS="--data-root $DATA_ROOT --prefix $PREFIX --epochs 200 --batch-size 64
 EXPLAIN_ARGS="--data-root $DATA_ROOT --prefix $PREFIX --split test --distances 0.25,1,2,5,10,15 --m 16 --n-null 100 --seed 0"
 
 # ---------------------------------------------------------------------------
-# 1. Train the four models (paper Sec. 4.2). Each run writes model_epoch*.torch,
+# 0. Download pretrained weights for the ViT models (ImageNet ViT-S/16 from timm, SatCLIP L10 and
+#    L40 location encoders) into the Hugging Face cache. Run this on a node with internet access
+#    if the GPU nodes have none; training then reads the cache.
+# ---------------------------------------------------------------------------
+
+# Cache the ViT and SatCLIP weights
+python3 -c "import timm; from huggingface_hub import hf_hub_download as d; timm.create_model('vit_small_patch16_224', pretrained=True); d('microsoft/SatCLIP-ViT16-L10', 'satclip-vit16-l10.ckpt'); d('microsoft/SatCLIP-ViT16-L40', 'satclip-vit16-l40.ckpt')"
+
+# ---------------------------------------------------------------------------
+# 1. Train the models (paper Sec. 4.2), all with the same settings. Each run writes model_epoch*.torch,
 #    records.txt and the val/test split lists (seed 1337, 80/10/10) to its folder.
 # ---------------------------------------------------------------------------
 
@@ -41,6 +50,21 @@ mkdir -p $OUT/dhs_geoconv
 # Train GeoConv (coordinates generate conv weights; runs at batch 1 with gradients accumulated over 64)
 python3 -m simba.cli.main train --model geoconv --ckpt-dir $OUT/dhs_geoconv $TRAIN_ARGS
 
+# Create the ViT-SatCLIP L10 run folder
+mkdir -p $OUT/dhs_vit_satclip_l10
+# Train ViT-SatCLIP late fusion, L10 (ViT-S/16 image embedding + frozen SatCLIP L=10 location embedding, fused at the head)
+python3 -m simba.cli.main train --model vit_satclip_l10 --ckpt-dir $OUT/dhs_vit_satclip_l10 $TRAIN_ARGS
+
+# Create the ViT-SatCLIP L40 run folder
+mkdir -p $OUT/dhs_vit_satclip_l40
+# Train ViT-SatCLIP late fusion, L40 (as above with the finer-resolution SatCLIP L=40 encoder)
+python3 -m simba.cli.main train --model vit_satclip_l40 --ckpt-dir $OUT/dhs_vit_satclip_l40 $TRAIN_ARGS
+
+# Create the ViT coordinate-token run folder
+mkdir -p $OUT/dhs_vit_coordtoken
+# Train ViT coordinate token (SatCLIP L=40 embedding enters the ViT as an extra token every patch attends to)
+python3 -m simba.cli.main train --model vit_coordtoken --ckpt-dir $OUT/dhs_vit_coordtoken $TRAIN_ARGS
+
 # ---------------------------------------------------------------------------
 # 2. Predict on the test split with the best checkpoint, without augmentation
 #    (Table 2 inputs). Writes test_preds_epoch<N>.csv (name, key, pred, label).
@@ -54,6 +78,12 @@ python3 -m simba.cli.main validate --model coordConv --data-root $DATA_ROOT --pr
 python3 -m simba.cli.main validate --model biasField --data-root $DATA_ROOT --prefix $PREFIX --ckpt-dir $OUT/dhs_biasField
 # Test-set predictions for GeoConv
 python3 -m simba.cli.main validate --model geoconv --data-root $DATA_ROOT --prefix $PREFIX --ckpt-dir $OUT/dhs_geoconv
+# Test-set predictions for ViT-SatCLIP L10
+python3 -m simba.cli.main validate --model vit_satclip_l10 --data-root $DATA_ROOT --prefix $PREFIX --ckpt-dir $OUT/dhs_vit_satclip_l10
+# Test-set predictions for ViT-SatCLIP L40
+python3 -m simba.cli.main validate --model vit_satclip_l40 --data-root $DATA_ROOT --prefix $PREFIX --ckpt-dir $OUT/dhs_vit_satclip_l40
+# Test-set predictions for ViT coordinate token
+python3 -m simba.cli.main validate --model vit_coordtoken --data-root $DATA_ROOT --prefix $PREFIX --ckpt-dir $OUT/dhs_vit_coordtoken
 
 # ---------------------------------------------------------------------------
 # 3. SIMBA local variograms + location-randomized null on the test split
@@ -70,14 +100,23 @@ python3 -m simba.cli.main explain --model coordConv --ckpt-dir $OUT/dhs_coordCon
 python3 -m simba.cli.main explain --model biasField --ckpt-dir $OUT/dhs_biasField $EXPLAIN_ARGS
 # SIMBA for GeoConv (unbatched, so much slower: roughly a minute per instance)
 python3 -m simba.cli.main explain --model geoconv --ckpt-dir $OUT/dhs_geoconv $EXPLAIN_ARGS
+# SIMBA for ViT-SatCLIP L10 (image embedded once per instance; only the location path is re-run)
+python3 -m simba.cli.main explain --model vit_satclip_l10 --ckpt-dir $OUT/dhs_vit_satclip_l10 $EXPLAIN_ARGS
+# SIMBA for ViT-SatCLIP L40 (same cached path)
+python3 -m simba.cli.main explain --model vit_satclip_l40 --ckpt-dir $OUT/dhs_vit_satclip_l40 $EXPLAIN_ARGS
+# SIMBA for ViT coordinate token (full ViT pass per coordinate, batched: about 10k passes per instance)
+python3 -m simba.cli.main explain --model vit_coordtoken --ckpt-dir $OUT/dhs_vit_coordtoken $EXPLAIN_ARGS
 
 # ---------------------------------------------------------------------------
 # 4. Tables 2-5 and the effect-size table (written to tables/dhs/).
 # ---------------------------------------------------------------------------
 
-# Build all tables from the four runs' predictions and SIMBA results
+# Build all tables from the runs' predictions and SIMBA results
 python3 -m simba.cli.main tables --out-dir tables/dhs \
   --run "DHS Wealth Index|Late Fusion|$OUT/dhs_r18_wc" \
   --run "DHS Wealth Index|CoordConv|$OUT/dhs_coordConv" \
   --run "DHS Wealth Index|BiasField|$OUT/dhs_biasField" \
-  --run "DHS Wealth Index|GeoConv|$OUT/dhs_geoconv"
+  --run "DHS Wealth Index|GeoConv|$OUT/dhs_geoconv" \
+  --run "DHS Wealth Index|ViT-SatCLIP L10|$OUT/dhs_vit_satclip_l10" \
+  --run "DHS Wealth Index|ViT-SatCLIP L40|$OUT/dhs_vit_satclip_l40" \
+  --run "DHS Wealth Index|ViT CoordToken|$OUT/dhs_vit_coordtoken"

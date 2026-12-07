@@ -114,3 +114,14 @@ def test_explain_instance_by_coordinates(toy_run):
     assert r.exit_code == 0, r.output
     assert (ckpt / "simba" / "instances" / "007.csv").exists()
     assert (ckpt / "simba" / "instances" / "007.png").exists()
+
+
+def test_validate_shuffle_coords_adds_column(toy_run):
+    data, make_ckpt = toy_run
+    ckpt = make_ckpt(LateFusionRegressor(pretrained=False), "val")
+    res = runner.invoke(app, ["validate", "--model", "r18_wc", "--ckpt-dir", str(ckpt), "--data-root", str(data),
+                              "--prefix", "toy", "--device", "cpu", "--shuffle-coords"])
+    assert res.exit_code == 0, res.output
+    df = pd.read_csv(ckpt / "test_preds_epoch3.csv")
+    assert {"pred", "label", "pred_shuffled"} <= set(df.columns) and len(df) == 4
+    assert "shuffled coordinates" in res.output
