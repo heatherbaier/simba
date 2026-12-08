@@ -114,3 +114,17 @@ python3 -m simba.cli.main tables --out-dir tables/phl \
   --run "PHL NAT Scores|ViT-SatCLIP L10|$OUT/phl_vit_satclip_l10" \
   --run "PHL NAT Scores|ViT-SatCLIP L40|$OUT/phl_vit_satclip_l40" \
   --run "PHL NAT Scores|ViT CoordToken|$OUT/phl_vit_coordtoken"
+
+# ---------------------------------------------------------------------------
+# 5. Map of each test instance's displacement-induced prediction shift, one panel per model
+#    (writes figures/phl_map.png and .pdf; runs without SIMBA results become placeholders).
+# ---------------------------------------------------------------------------
+
+# Draw the map figure
+python3 -m simba.cli.main map --out figures/phl_map.png --coords-json $DATA_ROOT/phl_coords.json \
+  --run "PHL NAT Scores|LateFusion|$OUT/phl_r18_wc" \
+  --run "PHL NAT Scores|CoordConv|$OUT/phl_coordConv" \
+  --run "PHL NAT Scores|BiasField|$OUT/phl_biasField" \
+  --run "PHL NAT Scores|ViT-SatCLIP L10|$OUT/phl_vit_satclip_l10" \
+  --run "PHL NAT Scores|ViT-SatCLIP L40|$OUT/phl_vit_satclip_l40" \
+  --run "PHL NAT Scores|ViT CoordToken|$OUT/phl_vit_coordtoken"
