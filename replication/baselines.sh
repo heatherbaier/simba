@@ -14,24 +14,31 @@ EXPLAIN_ARGS="--data-root $DATA_ROOT --prefix $PREFIX --split test --distances 0
 
 
 
-python3 -m simba.cli.main baselines --model r18_wc --ckpt-dir $RUNS/phl_bs64_r18wc_v4 --data-root $DATA_ROOT --prefix $PREFIX --split test --n-background 64 --seed 0
-
-python3 -m simba.cli.main baselines --model coordConv --ckpt-dir $RUNS/phl_bs64_coordConv_v4 --data-root $DATA_ROOT --prefix $PREFIX --split test --n-background 64 --seed 0
-
-python3 -m simba.cli.main baselines --model biasField --ckpt-dir $RUNS/phl_bs64_biasField_v4 --data-root $DATA_ROOT --prefix $PREFIX --split test --n-background 64 --seed 0
-
-python3 -m simba.cli.main baselines --model vit_satclip_l10 --ckpt-dir $RUNS/phl_vit_satclip_l10 --data-root $DATA_ROOT --prefix $PREFIX --split test --n-background 64 --seed 0
-
-python3 -m simba.cli.main baselines --model vit_satclip_l40 --ckpt-dir $RUNS/phl_vit_satclip_l40 --data-root $DATA_ROOT --prefix $PREFIX --split test --n-background 64 --seed 0
-
-python3 -m simba.cli.main baselines --model vit_coordtoken --ckpt-dir $RUNS/phl_vit_coordtoken --data-root $DATA_ROOT --prefix $PREFIX --split test --n-background 64 --seed 0
-
-
-
 PREFIX=western_africa
-
-python3 -m simba.cli.main baselines --model r18_wc --ckpt-dir $RUNS/wa_bs64_r18wc_v4 --data-root $DATA_ROOT --prefix $PREFIX --split test --n-background 64 --seed 0
 
 python3 -m simba.cli.main baselines --model coordConv --ckpt-dir $RUNS/wa_bs64_coordConv_v4 --data-root $DATA_ROOT --prefix $PREFIX --split test --n-background 64 --seed 0
 
-python3 -m simba.cli.main baselines --model biasField --ckpt-dir $RUNS/wa_bs64_biasField_v4 --data-root $DATA_ROOT --prefix $PREFIX --split test --n-background 64 --seed 0
+
+# python3 -m simba.cli.main baselines --model coordConv --ckpt-dir $RUNS/phl_bs64_coordConv_v4 --data-root $DATA_ROOT --prefix $PREFIX --split test --n-background 64 --seed 0
+
+
+
+# python3 -m simba.cli.main baselines --model r18_wc --ckpt-dir $RUNS/phl_bs64_r18wc_v4 --data-root $DATA_ROOT --prefix $PREFIX --split test --n-background 64 --seed 0
+
+
+
+# python3 -m simba.cli.main baselines --model biasField --ckpt-dir $RUNS/phl_bs64_biasField_v4 --data-root $DATA_ROOT --prefix $PREFIX --split test --n-background 64 --seed 0
+
+# python3 -m simba.cli.main baselines --model vit_satclip_l10 --ckpt-dir $RUNS/phl_vit_satclip_l10 --data-root $DATA_ROOT --prefix $PREFIX --split test --n-background 64 --seed 0
+
+# python3 -m simba.cli.main baselines --model vit_satclip_l40 --ckpt-dir $RUNS/phl_vit_satclip_l40 --data-root $DATA_ROOT --prefix $PREFIX --split test --n-background 64 --seed 0
+
+# python3 -m simba.cli.main baselines --model vit_coordtoken --ckpt-dir $RUNS/phl_vit_coordtoken --data-root $DATA_ROOT --prefix $PREFIX --split test --n-background 64 --seed 0
+
+
+
+
+# python3 -m simba.cli.main baselines --model r18_wc --ckpt-dir $RUNS/wa_bs64_r18wc_v4 --data-root $DATA_ROOT --prefix $PREFIX --split test --n-background 64 --seed 0
+
+
+# python3 -m simba.cli.main baselines --model biasField --ckpt-dir $RUNS/wa_bs64_biasField_v4 --data-root $DATA_ROOT --prefix $PREFIX --split test --n-background 64 --seed 0
