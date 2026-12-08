@@ -40,3 +40,15 @@ def test_make_map_writes_png_and_pdf_with_placeholder_and_zero_panel(tmp_path):
     assert sorted(p.rsplit(".", 1)[1] for p in paths) == ["pdf", "png"]
     for p in paths:
         assert (tmp_path / "fig" / p.rsplit("/", 1)[1]).stat().st_size > 1000
+
+
+def test_variogram_plot_curve_and_figure(tmp_path):
+    from simba.analysis.variogram_plot import make_variogram_plot, shift_curve
+    c = shift_curve(str(_run(tmp_path, "a", 0.5)), n_boot=100)
+    # gamma_i = 0.5 i h^2 -> sqrt(mean 2 gamma) = h sqrt(mean(i)) ; MAE = 2
+    np.testing.assert_allclose(c["pct"], 100 * np.array(D) * np.sqrt(np.mean(np.arange(1, 21))) / 2, rtol=1e-9)
+    assert (c["lo"] <= c["pct"]).all() and (c["pct"] <= c["hi"]).all()
+    runs = [Run("PHL", "A", str(tmp_path / "a")), Run("PHL", "Zero", str(_run(tmp_path, "z", 0.0))),
+            Run("DHS", "A", str(_run(tmp_path, "b", 1.0))), Run("DHS", "Not run", str(tmp_path / "none"))]
+    paths = make_variogram_plot(runs, str(tmp_path / "v.png"), n_boot=50)
+    assert sorted(p.rsplit(".", 1)[1] for p in paths) == ["pdf", "png"]
