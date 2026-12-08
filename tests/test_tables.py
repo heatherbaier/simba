@@ -68,3 +68,80 @@ def test_bad_run_spec_and_missing_files(tmp_path):
     (tmp_path / "empty").mkdir()
     with pytest.raises(FileNotFoundError):
         build_tables([Run("DS", "M", str(tmp_path / "empty"))])
+
+
+# ---------------------------------------------------------------------------
+# Displacement propagation and roughness
+# ---------------------------------------------------------------------------
+
+from simba.analysis.tables import (  # noqa: E402
+    Displacement, expected_sq_shift, interpolate_gamma, roughness_pair_row, roughness_row,
+)
+
+DISTS = np.array([0.25, 1, 2, 5, 10, 15])
+
+
+def _simba_from_curves(curves, y0=1.0, label=0.0):
+    """local_results_bh-style rows for instances with gamma curves at DISTS."""
+    rows = [{"image_name": f"i{i}", "distance_km": d, "gamma": g, "y0": y0, "label": label}
+            for i, c in enumerate(curves) for d, g in zip(DISTS, c)]
+    return pd.DataFrame(rows)
+
+
+def test_interpolation_is_exact_for_power_laws():
+    h = np.array([0.1, 0.25, 0.7, 3.0, 12.0, 15.0])
+    for a in (1.0, 1.5, 2.0):
+        g = interpolate_gamma(DISTS, (3 * DISTS ** a)[None, :], h)
+        np.testing.assert_allclose(g[0], 3 * h ** a, rtol=1e-9)
+    with pytest.raises(ValueError, match="beyond"):
+        interpolate_gamma(DISTS, DISTS[None, :] ** 2, np.array([16.0]))
+
+
+def test_expected_shift_matches_closed_form_and_mixture():
+    G = (0.5 * DISTS ** 2)[None, :]                     # gamma = c h^2, c = 0.5
+    # E[2 c h^2], h ~ U(0, H) = 2 c H^2 / 3
+    e = expected_sq_shift(DISTS, G, Displacement.parse("x|5"))
+    assert e[0] == pytest.approx(2 * 0.5 * 25 / 3, rel=1e-6)
+    mix = expected_sq_shift(DISTS, G, Displacement.parse("x|5:0.99,10:0.01"))
+    assert mix[0] == pytest.approx(0.99 * 2 * 0.5 * 25 / 3 + 0.01 * 2 * 0.5 * 100 / 3, rel=1e-6)
+
+
+def test_displacement_spec_parsing():
+    d = Displacement.parse("DHS rural|5:0.99,10:0.01")
+    assert d.label == "DHS rural" and d.components == [(5.0, 0.99), (10.0, 0.01)] and d.max_km == 10
+    for bad in ("no-bar", "x|5:0.5", "x|0", "x|a"):
+        with pytest.raises(ValueError):
+            Displacement.parse(bad)
+
+
+def test_roughness_recovers_exponent_and_pairs_differ():
+    rng = np.random.default_rng(1)
+    smooth = _simba_from_curves([c * DISTS ** 2 for c in rng.uniform(0.5, 2, 50)])
+    rough = _simba_from_curves([c * DISTS ** 1.0 for c in rng.uniform(0.5, 2, 50)])
+    r = roughness_row(smooth, n_boot=200, seed=0)
+    assert r["alpha"] == pytest.approx(2.0) and r["alpha_ci_low"] <= 2.0 <= r["alpha_ci_high"]
+    assert roughness_row(rough, n_boot=200, seed=0)["alpha"] == pytest.approx(1.0)
+    pair = roughness_pair_row(smooth, rough, n_boot=200, seed=0)
+    assert pair["alpha_diff"] == pytest.approx(1.0) and pair["p_boot"] < 0.05 and pair["N"] == 50
+
+
+def test_zero_sensitivity_model():
+    zero = _simba_from_curves([np.zeros(6)] * 5)
+    assert np.isnan(roughness_row(zero, n_boot=50, seed=0)["alpha"])
+    assert expected_sq_shift(DISTS, np.zeros((1, 6)), Displacement.parse("x|5"))[0] == 0
+
+
+def test_build_tables_adds_displacement_and_roughness(tmp_path):
+    # fixture runs only go to 5 km: the default DHS rural scheme (to 10 km) gets a note, not an error
+    r1 = _make_run(tmp_path, "m1", gammas=[[1.0, 4.0], [3.0, 8.0]], y0=[1.0, 2.0], labels=[0.0, 0.0],
+                   sig_bh=[[True, True], [False, True]], preds=[["a", "a", 1.0, 0.0], ["b", "b", 2.0, 0.0]])
+    r2 = _make_run(tmp_path, "m2", gammas=[[1.0, 25.0], [2.0, 50.0]], y0=[1.0, 2.0], labels=[0.0, 0.0],
+                   sig_bh=[[False, False], [False, False]], preds=[["a", "a", 1.0, 0.0], ["b", "b", 2.0, 0.0]])
+    t = build_tables([Run.parse(f"DS|A|{r1}"), Run.parse(f"DS|B|{r2}")], n_boot=100)
+    disp = t["displacement_uncertainty"]
+    assert set(disp["scheme"]) == {"DHS urban (0-2 km)", "DHS rural (0-5 km, 1% to 10 km)"}
+    assert disp.loc[disp["scheme"].str.startswith("DHS rural"), "note"].str.contains("10 km").all()
+    assert (disp.loc[disp["scheme"].str.startswith("DHS urban"), "rms_shift"] > 0).all()
+    rough = t["roughness"].set_index("Model")
+    assert rough.loc["B", "alpha"] == pytest.approx(2.0)                 # 1 -> 25 over 1 -> 5 km
+    assert list(t["roughness_pairs"][["Model A", "Model B"]].iloc[0]) == ["A", "B"]

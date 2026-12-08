@@ -14,8 +14,16 @@ Tables (numbering as in the manuscript):
     table4_pct_sig_raw     the same with uncorrected p < alpha
     table5_spearman        Spearman rho between gamma and |error| per distance, with p-values
     effect_size            RMS prediction shift sqrt(mean 2*gamma) and that shift as % of MAE
+    displacement_uncertainty
+                           prediction uncertainty from a coordinate-displacement scheme
+                           (e.g. DHS's): RMS shift sqrt(E[2*gamma(h)]) over the scheme's
+                           distance distribution, and as % of MAE
+    roughness              variogram exponent alpha in gamma ~ h^alpha, with a bootstrap CI
+                           over instances (alpha = 2: smooth; alpha < 2: rough at fine scale)
+    roughness_pairs        paired bootstrap of alpha differences between models on the
+                           same dataset (same instances)
 
-Table 5 and the effect size use the unperturbed prediction `y0` and `label`
+Table 5, the effect size and the displacement table use the unperturbed prediction `y0` and `label`
 stored by `explain`, so they are computed over exactly the explained instances
 and need no join with the predictions file.
 """
@@ -97,6 +105,156 @@ def per_distance(simba: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+# ---------------------------------------------------------------------------
+# Propagating a displacement distribution through the local variograms
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Displacement:
+    """A coordinate-error scheme: a random direction and a distance h ~ Uniform(0, max_km),
+    optionally a mixture of several maxima with weights.
+
+    Spec: ``"label|max_km"`` or ``"label|max1:w1,max2:w2"``, e.g. the DHS rural scheme
+    ``"DHS rural|5:0.99,10:0.01"`` (Burgert et al. 2013: 0-5 km, 1 in 100 up to 10 km).
+    """
+    label: str
+    components: list[tuple[float, float]]   # (max_km, weight), weights sum to 1
+
+    @classmethod
+    def parse(cls, spec: str) -> "Displacement":
+        try:
+            label, comp = (x.strip() for x in spec.split("|"))
+            parts = [c.split(":") for c in comp.split(",")]
+            comps = [(float(c[0]), float(c[1]) if len(c) > 1 else 1.0) for c in parts]
+        except ValueError:
+            raise ValueError(f"Displacement spec must be 'label|max_km' or 'label|max:w,max:w', got {spec!r}") from None
+        total = sum(w for _, w in comps)
+        if any(m <= 0 for m, _ in comps) or abs(total - 1) > 1e-6:
+            raise ValueError(f"{spec!r}: maxima must be > 0 and weights must sum to 1")
+        return cls(label, comps)
+
+    @property
+    def max_km(self) -> float:
+        return max(m for m, _ in self.components)
+
+
+# DHS cluster displacement (Burgert et al. 2013): urban 0-2 km; rural 0-5 km, 1% of rural 0-10 km.
+DEFAULT_DISPLACEMENTS = ["DHS urban (0-2 km)|2", "DHS rural (0-5 km, 1% to 10 km)|5:0.99,10:0.01"]
+
+
+def interpolate_gamma(dists: np.ndarray, gammas: np.ndarray, h: np.ndarray) -> np.ndarray:
+    """Local variograms at distances ``h``, from values at ``dists``.
+
+    ``gammas`` is [n_instances, n_dists]. Between measured distances the curve is a power law
+    (straight line in log-log), the natural shape for a variogram; where an endpoint is 0 it is
+    linear. Below the first distance the first segment's power law is extended to gamma(0) = 0.
+    """
+    dists, gammas, h = np.asarray(dists, float), np.asarray(gammas, float), np.asarray(h, float)
+    if np.any(h > dists[-1] + 1e-9):
+        raise ValueError(f"Cannot extrapolate beyond the largest SIMBA distance ({dists[-1]} km)")
+    out = np.zeros((gammas.shape[0], len(h)))
+    seg = np.clip(np.searchsorted(dists, h, side="right") - 1, 0, len(dists) - 2)  # segment per h
+    for k in np.unique(seg):
+        cols = np.where(seg == k)[0]
+        d0, d1 = dists[k], dists[k + 1]
+        g0, g1 = gammas[:, k:k + 1], gammas[:, k + 1:k + 2]
+        hh = h[cols][None, :]
+        pos = (g0 > 0) & (g1 > 0)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            a = np.where(pos, np.log(g1 / g0) / np.log(d1 / d0), 0.0)
+            power = g0 * (hh / d0) ** a
+        linear = g0 + (g1 - g0) * (hh - d0) / (d1 - d0)
+        if k == 0:  # below the first distance: power law down to 0, or linear to 0
+            below = hh < d0
+            linear = np.where(below, g0 * hh / d0, linear)
+        out[:, cols] = np.where(pos, power, np.maximum(linear, 0.0))
+    return out
+
+
+def expected_sq_shift(dists, gammas, scheme: Displacement, n_grid: int = 4000) -> np.ndarray:
+    """Per instance, E[(f(c') - f(c))^2] = E[2 gamma(h)] with h drawn from ``scheme``."""
+    total = np.zeros(np.asarray(gammas).shape[0])
+    for max_km, w in scheme.components:
+        h = (np.arange(n_grid) + 0.5) * max_km / n_grid          # midpoint rule on Uniform(0, max)
+        total += w * np.mean(2 * interpolate_gamma(dists, gammas, h), axis=1)
+    return total
+
+
+def _gamma_matrix(simba: pd.DataFrame) -> tuple[np.ndarray, pd.DataFrame]:
+    """(distances, instances x distances gamma table indexed by image_name)."""
+    g = simba.pivot_table(index="image_name", columns="distance_km", values="gamma").sort_index(axis=1)
+    if g.isna().any().any():
+        raise ValueError("Some instances are missing distances in local_results_bh.csv")
+    return g.columns.to_numpy(float), g
+
+
+def displacement_rows(simba: pd.DataFrame, schemes: list[Displacement]) -> list[dict]:
+    dists, g = _gamma_matrix(simba)
+    err = simba.groupby("image_name").first()
+    mae = float((err["y0"] - err["label"]).abs().mean())
+    rows = []
+    for sc in schemes:
+        if sc.max_km > dists[-1] + 1e-9:
+            rows.append({"scheme": sc.label, "N": len(g), "mae_explained": mae,
+                         "note": f"needs SIMBA distances up to {sc.max_km:g} km (largest run: {dists[-1]:g} km)"})
+            continue
+        e = expected_sq_shift(dists, g.to_numpy(), sc)
+        per_inst = np.sqrt(e)
+        rms = float(np.sqrt(e.mean()))
+        rows.append({"scheme": sc.label, "N": len(e), "rms_shift": rms, "mae_explained": mae,
+                     "shift_pct_of_mae": 100 * rms / mae if mae > 0 else np.nan,
+                     "median_instance_shift": float(np.median(per_inst)),
+                     "p90_instance_shift": float(np.quantile(per_inst, 0.9)), "note": ""})
+    return rows
+
+
+# ---------------------------------------------------------------------------
+# Variogram roughness exponent
+# ---------------------------------------------------------------------------
+
+def _alpha(log_h: np.ndarray, mean_gamma: np.ndarray) -> np.ndarray:
+    """OLS slope of log(mean gamma) on log(h); rows of ``mean_gamma`` are replicates."""
+    mean_gamma = np.atleast_2d(mean_gamma)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        y = np.where(mean_gamma > 0, np.log(mean_gamma), np.nan)
+    x = log_h - log_h.mean()
+    slope = (y - y.mean(axis=1, keepdims=True)) @ x / (x @ x)
+    return slope  # NaN if any mean gamma is 0 (model ignores location)
+
+
+def _boot_index(n: int, n_boot: int, seed: int) -> np.ndarray:
+    return np.random.default_rng(seed).integers(0, n, size=(n_boot, n))
+
+
+def roughness_row(simba: pd.DataFrame, n_boot: int, seed: int) -> dict:
+    dists, g = _gamma_matrix(simba)
+    G, log_h = g.to_numpy(), np.log(dists)
+    alpha = float(_alpha(log_h, G.mean(0))[0])
+    boot = _alpha(log_h, G[_boot_index(len(G), n_boot, seed)].mean(axis=1))
+    lo, hi = (np.nanquantile(boot, [0.025, 0.975]) if np.isfinite(alpha) else (np.nan, np.nan))
+    return {"N": len(G), "alpha": alpha, "alpha_ci_low": float(lo), "alpha_ci_high": float(hi),
+            "fit_range_km": f"{dists[0]:g}-{dists[-1]:g}"}
+
+
+def roughness_pair_row(a: pd.DataFrame, b: pd.DataFrame, n_boot: int, seed: int) -> dict:
+    """Paired bootstrap of alpha(a) - alpha(b) over the instances both runs explained."""
+    da, ga = _gamma_matrix(a)
+    db, gb = _gamma_matrix(b)
+    if not np.allclose(da, db):
+        raise ValueError("Runs used different SIMBA distances")
+    common = ga.index.intersection(gb.index)
+    A, B, log_h = ga.loc[common].to_numpy(), gb.loc[common].to_numpy(), np.log(da)
+    diff = float(_alpha(log_h, A.mean(0))[0] - _alpha(log_h, B.mean(0))[0])
+    idx = _boot_index(len(common), n_boot, seed)
+    boot = _alpha(log_h, A[idx].mean(axis=1)) - _alpha(log_h, B[idx].mean(axis=1))
+    boot = boot[np.isfinite(boot)]
+    if not np.isfinite(diff) or len(boot) == 0:
+        return {"N": len(common), "alpha_diff": np.nan, "ci_low": np.nan, "ci_high": np.nan, "p_boot": np.nan}
+    p = min(1.0, 2 * min(np.mean(boot <= 0), np.mean(boot >= 0)))
+    lo, hi = np.quantile(boot, [0.025, 0.975])
+    return {"N": len(common), "alpha_diff": diff, "ci_low": float(lo), "ci_high": float(hi), "p_boot": float(p)}
+
+
 def _wide(long: pd.DataFrame, value: str) -> pd.DataFrame:
     w = long.pivot_table(index=["Dataset", "Model"], columns="distance_km", values=value, sort=False)
     w.columns = [_dist_label(c) for c in w.columns]
@@ -104,17 +262,36 @@ def _wide(long: pd.DataFrame, value: str) -> pd.DataFrame:
     return w.join(n).reset_index()[["Dataset", "Model", "N", *w.columns]]
 
 
-def build_tables(runs: list[Run]) -> dict[str, pd.DataFrame]:
-    """All paper tables for the given runs, in the order the runs are listed."""
+def build_tables(runs: list[Run], displacements: list[str] | None = None, n_boot: int = 2000,
+                 seed: int = 0) -> dict[str, pd.DataFrame]:
+    """All paper tables for the given runs, in the order the runs are listed.
+
+    ``displacements``: specs for ``Displacement.parse`` (default: the DHS urban and rural schemes).
+    ``n_boot``, ``seed``: bootstrap replicates and seed for the roughness tables.
+    """
+    schemes = [Displacement.parse(s) for s in (displacements or DEFAULT_DISPLACEMENTS)]
     acc_rows, long_parts, distance_sets = [], [], {}
+    disp_rows, rough_rows, simbas = [], [], {}
     for run in runs:
         acc_rows.append({"Dataset": run.dataset, "Model": run.model, **accuracy_row(load_predictions(run))})
-        pd_ = per_distance(load_simba(run))
+        simba = load_simba(run)
+        simbas[(run.dataset, run.model)] = simba
+        disp_rows += [{"Dataset": run.dataset, "Model": run.model, **r} for r in displacement_rows(simba, schemes)]
+        rough_rows.append({"Dataset": run.dataset, "Model": run.model, **roughness_row(simba, n_boot, seed)})
+        pd_ = per_distance(simba)
         distance_sets[(run.dataset, run.model)] = tuple(pd_["distance_km"])
         long_parts.append(pd_.assign(Dataset=run.dataset, Model=run.model))
 
     if len(set(distance_sets.values())) > 1:
         raise ValueError(f"Runs used different SIMBA distances: {distance_sets}")
+
+    pair_rows = []
+    keys = list(simbas)
+    for i, (ds_a, m_a) in enumerate(keys):
+        for ds_b, m_b in keys[i + 1:]:
+            if ds_a == ds_b:
+                pair_rows.append({"Dataset": ds_a, "Model A": m_a, "Model B": m_b,
+                                  **roughness_pair_row(simbas[(ds_a, m_a)], simbas[(ds_b, m_b)], n_boot, seed)})
 
     long = pd.concat(long_parts, ignore_index=True)
     spearman = long[["Dataset", "Model", "distance_km", "N", "spearman_rho", "spearman_p"]].copy()
@@ -126,6 +303,12 @@ def build_tables(runs: list[Run]) -> dict[str, pd.DataFrame]:
         "table5_spearman": spearman,
         "effect_size": long[["Dataset", "Model", "distance_km", "N", "rms_shift", "mae_explained",
                              "shift_pct_of_mae"]].copy(),
+        "displacement_uncertainty": pd.DataFrame(disp_rows, columns=[
+            "Dataset", "Model", "scheme", "N", "rms_shift", "mae_explained", "shift_pct_of_mae",
+            "median_instance_shift", "p90_instance_shift", "note"]),
+        "roughness": pd.DataFrame(rough_rows),
+        "roughness_pairs": pd.DataFrame(pair_rows, columns=["Dataset", "Model A", "Model B", "N", "alpha_diff",
+                                                            "ci_low", "ci_high", "p_boot"]),
         "all_per_distance": long[["Dataset", "Model", *[c for c in long.columns if c not in ("Dataset", "Model")]]],
     }
 
