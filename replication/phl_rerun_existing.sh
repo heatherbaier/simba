@@ -24,6 +24,17 @@ python3 -m simba.cli.main validate --model biasField --data-root $DATA_ROOT --pr
 # Test-set predictions for GeoConv
 python3 -m simba.cli.main validate --model geoconv --data-root $DATA_ROOT --prefix $PREFIX --ckpt-dir $RUNS/phl_bs64_gc_v4
 
+# Test-set predictions for LateFusion
+python3 -m simba.cli.main validate --model vit_satclip_l10 --data-root $DATA_ROOT --prefix $PREFIX --ckpt-dir $RUNS/phl_vit_satclip_l10
+
+# Test-set predictions for LateFusion
+python3 -m simba.cli.main validate --model vit_satclip_l40 --data-root $DATA_ROOT --prefix $PREFIX --ckpt-dir $RUNS/phl_vit_satclip_l40
+
+# Test-set predictions for LateFusion
+python3 -m simba.cli.main validate --model vit_coordtoken --data-root $DATA_ROOT --prefix $PREFIX --ckpt-dir $RUNS/phl_vit_coordtoken
+
+
+
 # ---------------------------------------------------------------------------
 # 2. SIMBA on the test split (writes <run>/simba/; resumes if interrupted)
 # ---------------------------------------------------------------------------
@@ -34,8 +45,12 @@ python3 -m simba.cli.main explain --model r18_wc --ckpt-dir $RUNS/phl_bs64_r18wc
 python3 -m simba.cli.main explain --model coordConv --ckpt-dir $RUNS/phl_bs64_coordConv_v4 $EXPLAIN_ARGS
 # SIMBA for BiasField
 python3 -m simba.cli.main explain --model biasField --ckpt-dir $RUNS/phl_bs64_biasField_v4 $EXPLAIN_ARGS
-# SIMBA for GeoConv (unbatched, so much slower: roughly a minute per instance)
-python3 -m simba.cli.main explain --model geoconv --ckpt-dir $RUNS/phl_bs64_gc_v4 $EXPLAIN_ARGS
+# SIMBA for vit_satclip_l10
+python3 -m simba.cli.main explain --model vit_satclip_l10 --ckpt-dir $RUNS/phl_vit_satclip_l10 $EXPLAIN_ARGS
+# SIMBA for vit_satclip_l40
+python3 -m simba.cli.main explain --model vit_satclip_l40 --ckpt-dir $RUNS/phl_vit_satclip_l40 $EXPLAIN_ARGS
+# SIMBA for vit_coordtoken
+python3 -m simba.cli.main explain --model vit_coordtoken --ckpt-dir $RUNS/phl_vit_coordtoken $EXPLAIN_ARGS
 
 # ---------------------------------------------------------------------------
 # 3. Tables 2-5 and the effect-size table (written to tables/phl_v4/)
