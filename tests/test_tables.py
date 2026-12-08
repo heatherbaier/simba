@@ -145,3 +145,21 @@ def test_build_tables_adds_displacement_and_roughness(tmp_path):
     rough = t["roughness"].set_index("Model")
     assert rough.loc["B", "alpha"] == pytest.approx(2.0)                 # 1 -> 25 over 1 -> 5 km
     assert list(t["roughness_pairs"][["Model A", "Model B"]].iloc[0]) == ["A", "B"]
+
+
+def test_morans_i_clustered_vs_random():
+    from simba.analysis.tables import knn_neighbours, morans_i, morans_rows
+
+    rng = np.random.default_rng(0)
+    lat, lon = rng.uniform(5, 15, 400), rng.uniform(-10, 5, 400)
+    nbrs = knn_neighbours(lat, lon, 8)
+    assert nbrs.shape == (400, 8) and not (nbrs == np.arange(400)[:, None]).any()
+    smooth = morans_i(lat + 0.5 * lon, nbrs, n_perm=199)          # smooth trend: strongly clustered
+    noise = morans_i(rng.normal(size=400), nbrs, n_perm=199)      # independent noise: ~ E[I]
+    assert smooth["morans_i"] > 0.8 and smooth["p_perm"] == 1 / 200
+    assert abs(noise["morans_i"] - noise["expected_i"]) < 0.1 and noise["p_perm"] > 0.01
+    # Through the SIMBA table: zero gamma everywhere -> NaN; positive gamma -> one row per distance.
+    df = pd.DataFrame({"distance_km": np.repeat([1.0, 5.0], 400), "lat": np.tile(lat, 2), "lon": np.tile(lon, 2),
+                       "gamma": np.r_[np.exp(lat), np.zeros(400)]})
+    rows = morans_rows(df, n_perm=99)
+    assert rows[0]["morans_i"] > 0.8 and np.isnan(rows[1]["morans_i"]) and rows[1]["N"] == 0

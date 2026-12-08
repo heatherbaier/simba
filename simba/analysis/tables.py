@@ -22,6 +22,8 @@ Tables (numbering as in the manuscript):
                            over instances (alpha = 2: smooth; alpha < 2: rough at fine scale)
     roughness_pairs        paired bootstrap of alpha differences between models on the
                            same dataset (same instances)
+    morans_i               spatial autocorrelation of log local semivariance across instances
+                           (Moran's I, k-nearest-neighbour weights, permutation p-value)
 
 Table 5, the effect size and the displacement table use the unperturbed prediction `y0` and `label`
 stored by `explain`, so they are computed over exactly the explained instances
@@ -255,6 +257,56 @@ def roughness_pair_row(a: pd.DataFrame, b: pd.DataFrame, n_boot: int, seed: int)
     return {"N": len(common), "alpha_diff": diff, "ci_low": float(lo), "ci_high": float(hi), "p_boot": float(p)}
 
 
+# ---------------------------------------------------------------------------
+# Spatial autocorrelation of local semivariance (Moran's I)
+# ---------------------------------------------------------------------------
+
+def knn_neighbours(lat: np.ndarray, lon: np.ndarray, k: int) -> np.ndarray:
+    """``(N, k)`` indices of each point's k nearest other points by great-circle distance."""
+    from scipy.spatial import cKDTree
+
+    phi, lam = np.radians(lat), np.radians(lon)
+    xyz = np.c_[np.cos(phi) * np.cos(lam), np.cos(phi) * np.sin(lam), np.sin(phi)]
+    _, idx = cKDTree(xyz).query(xyz, k=k + 1)  # chord distance is monotone in great-circle distance
+    out = np.empty((len(xyz), k), dtype=int)
+    for i, row in enumerate(idx):  # drop the point itself (not always first when coordinates repeat)
+        out[i] = [j for j in row if j != i][:k]
+    return out
+
+
+def morans_i(values: np.ndarray, nbrs: np.ndarray, n_perm: int = 999, seed: int = 0) -> dict:
+    """Moran's I with row-standardized kNN weights and a one-sided permutation p-value
+    (in the direction of the observed value, as in PySAL's ``p_sim``)."""
+    z = np.asarray(values, dtype=float)
+    z = z - z.mean()
+    denom = z @ z
+    n = len(z)
+    if denom == 0:
+        return {"morans_i": np.nan, "expected_i": -1 / (n - 1), "p_perm": np.nan}
+    obs = float(z @ z[nbrs].mean(axis=1) / denom)
+    rng = np.random.default_rng(seed)
+    perm = np.array([(zp @ zp[nbrs].mean(axis=1)) / denom for zp in (rng.permutation(z) for _ in range(n_perm))])
+    expected = -1 / (n - 1)
+    extreme = np.sum(perm >= obs) if obs >= expected else np.sum(perm <= obs)
+    return {"morans_i": obs, "expected_i": expected, "p_perm": float((1 + extreme) / (n_perm + 1))}
+
+
+def morans_rows(simba: pd.DataFrame, k: int = 8, n_perm: int = 999, seed: int = 0) -> list[dict]:
+    """Moran's I of log(gamma) at each distance. Instances with gamma = 0 are left out
+    (log undefined); a model whose gamma is 0 everywhere gets NaN."""
+    rows = []
+    for d, g in simba.groupby("distance_km"):
+        g = g[g["gamma"] > 0]
+        if len(g) < k + 2:
+            rows.append({"distance_km": float(d), "N": len(g), "morans_i": np.nan, "expected_i": np.nan,
+                         "p_perm": np.nan})
+            continue
+        nbrs = knn_neighbours(g["lat"].to_numpy(), g["lon"].to_numpy(), k)
+        rows.append({"distance_km": float(d), "N": len(g),
+                     **morans_i(np.log(g["gamma"].to_numpy()), nbrs, n_perm, seed)})
+    return rows
+
+
 def load_baselines(run: Run) -> pd.DataFrame | None:
     """Per-instance baselines written by `baselines`, or None if that command has not been run."""
     p = os.path.join(run.path, "simba", "baselines.csv")
@@ -294,13 +346,14 @@ def build_tables(runs: list[Run], displacements: list[str] | None = None, n_boot
     schemes = [Displacement.parse(s) for s in (displacements or DEFAULT_DISPLACEMENTS)]
     acc_rows, long_parts, distance_sets = [], [], {}
     disp_rows, rough_rows, simbas = [], [], {}
-    base_parts, base_mag = [], []
+    base_parts, base_mag, moran_rows = [], [], []
     for run in runs:
         acc_rows.append({"Dataset": run.dataset, "Model": run.model, **accuracy_row(load_predictions(run))})
         simba = load_simba(run)
         simbas[(run.dataset, run.model)] = simba
         disp_rows += [{"Dataset": run.dataset, "Model": run.model, **r} for r in displacement_rows(simba, schemes)]
         rough_rows.append({"Dataset": run.dataset, "Model": run.model, **roughness_row(simba, n_boot, seed)})
+        moran_rows += [{"Dataset": run.dataset, "Model": run.model, **r} for r in morans_rows(simba, seed=seed)]
         attr = load_baselines(run)
         if attr is not None:
             per_d, mag = baseline_rows(simba, attr, n_boot, seed)
@@ -337,6 +390,8 @@ def build_tables(runs: list[Run], displacements: list[str] | None = None, n_boot
         "roughness": pd.DataFrame(rough_rows),
         "roughness_pairs": pd.DataFrame(pair_rows, columns=["Dataset", "Model A", "Model B", "N", "alpha_diff",
                                                             "ci_low", "ci_high", "p_boot"]),
+        "morans_i": pd.DataFrame(moran_rows, columns=["Dataset", "Model", "distance_km", "N", "morans_i",
+                                                      "expected_i", "p_perm"]),
         "all_per_distance": long[["Dataset", "Model", *[c for c in long.columns if c not in ("Dataset", "Model")]]],
     }
     if base_parts:  # only for runs where `baselines` has been run

@@ -390,7 +390,7 @@ def tables_cmd(
         typer.echo(f"Wrote {p}")
     with pd.option_context("display.width", 200, "display.max_columns", 20):
         for name in ("table2_accuracy", "table3_global_ps", "table4_pct_sig", "displacement_uncertainty", "roughness",
-                     "baseline_agreement", "baseline_magnitudes"):
+                     "morans_i", "baseline_agreement", "baseline_magnitudes"):
             if name in tables:
                 typer.echo(f"\n{name}\n{tables[name].to_string(index=False)}")
 
