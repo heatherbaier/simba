@@ -1,4 +1,0 @@
-Dataset,Model,N,0.25 km,1 km,2 km,5 km,10 km,15 km
-PHL NAT Scores,ViT-SatCLIP L10,482,0.0,0.0,0.0,0.0,0.0,0.0
-PHL NAT Scores,ViT-SatCLIP L40,482,0.0,0.0,0.0,0.0,0.0,0.0
-PHL NAT Scores,ViT CoordToken,482,0.0,0.0,0.0,0.0,0.0,0.0
