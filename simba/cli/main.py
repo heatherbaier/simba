@@ -343,5 +343,23 @@ def map_cmd(
         typer.echo(f"Wrote {p}")
 
 
+@app.command("variograms")
+def variograms_cmd(
+    run: List[str] = typer.Option(..., help="'Dataset|Model|run_dir'; one panel per dataset, one line per "
+                                  "model. Runs without SIMBA results are listed as not yet run"),
+    out: str = typer.Option(..., help="Output file, e.g. figures/variograms.png (a PDF and PNG are both written)"),
+    n_boot: int = typer.Option(1000, help="Bootstrap replicates for the 95% bands"),
+    guides_km: str = typer.Option("2,5", help="Distances for dotted vertical guides (DHS urban, rural maxima); '' for none"),
+    sharey: bool = typer.Option(True, help="Same y-axis range in every panel"),
+):
+    """Global variograms: RMS prediction shift (% of MAE) against distance, log-log, per dataset."""
+    from ..analysis.tables import Run
+    from ..analysis.variogram_plot import make_variogram_plot
+
+    guides = tuple(float(x) for x in guides_km.split(",") if x.strip())
+    for p in make_variogram_plot([Run.parse(r) for r in run], out, n_boot=n_boot, guides_km=guides, sharey=sharey):
+        typer.echo(f"Wrote {p}")
+
+
 if __name__ == "__main__":
     app()

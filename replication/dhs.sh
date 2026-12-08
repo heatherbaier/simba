@@ -134,3 +134,12 @@ python3 -m simba.cli.main map --out figures/dhs_map.png --coords-json $DATA_ROOT
   --run "DHS Wealth Index|ViT-SatCLIP L10|$OUT/dhs_vit_satclip_l10" \
   --run "DHS Wealth Index|ViT-SatCLIP L40|$OUT/dhs_vit_satclip_l40" \
   --run "DHS Wealth Index|ViT CoordToken|$OUT/dhs_vit_coordtoken"
+
+# Draw the global variogram figure (RMS shift as % of MAE against distance, one line per model)
+python3 -m simba.cli.main variograms --out figures/dhs_variograms.png \
+  --run "DHS Wealth Index|LateFusion|$OUT/dhs_r18_wc" \
+  --run "DHS Wealth Index|CoordConv|$OUT/dhs_coordConv" \
+  --run "DHS Wealth Index|BiasField|$OUT/dhs_biasField" \
+  --run "DHS Wealth Index|ViT-SatCLIP L10|$OUT/dhs_vit_satclip_l10" \
+  --run "DHS Wealth Index|ViT-SatCLIP L40|$OUT/dhs_vit_satclip_l40" \
+  --run "DHS Wealth Index|ViT CoordToken|$OUT/dhs_vit_coordtoken"

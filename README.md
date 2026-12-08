@@ -136,6 +136,16 @@ python3 -m simba.cli.main map --out figures/phl_map.png \
 - The basemap is Natural Earth admin-0 countries, downloaded once from the Natural Earth GitHub repository to `~/.cache/simba`. Use `--basemap-resolution 10m` for finer coastlines (13 MB), or `--basemap file.geojson` for a local copy.
 - `--ncols` (default 3) and `--title` (default none) control the layout.
 
+## 8. Plot the global variograms
+
+`variograms` draws one panel per dataset and one line per model: the RMS prediction shift √(mean 2γ) as % of the model's MAE at each SIMBA distance, with a 95% bootstrap band over test instances. Both axes are logarithmic, so a variogram γ ∝ h^α is a straight line of slope α/2; dashed guides show α = 2 (smooth) and α = 1 (rough). Dotted verticals mark the DHS displacement maxima (`--guides-km`, default `2,5`). Each model keeps its colour and marker in every panel. Models with no change at any distance, or without SIMBA results yet, are named in the panel subtitle.
+
+```
+python3 -m simba.cli.main variograms --out figures/variograms.png \
+  --run "PHL NAT Scores|CoordConv|artifacts/phl_coordConv" \
+  --run "DHS Wealth Index|CoordConv|artifacts/dhs_coordConv"
+```
+
 ## Replication scripts
 
 `replication/phl.sh` and `replication/dhs.sh` run the whole pipeline (train → validate → explain → tables) for the four paper models. `replication/phl_rerun_existing.sh` reruns validate, explain and tables on the already-trained PHL checkpoints, without retraining.
