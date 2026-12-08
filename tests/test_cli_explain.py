@@ -125,3 +125,15 @@ def test_validate_shuffle_coords_adds_column(toy_run):
     df = pd.read_csv(ckpt / "test_preds_epoch3.csv")
     assert {"pred", "label", "pred_shuffled"} <= set(df.columns) and len(df) == 4
     assert "shuffled coordinates" in res.output
+
+
+def test_evaluation_commands_turn_off_tf32(toy_run):
+    import torch
+
+    data, make_ckpt = toy_run
+    ckpt = make_ckpt(LateFusionRegressor(pretrained=False), "tf32")
+    torch.backends.cudnn.allow_tf32 = True
+    torch.backends.cuda.matmul.allow_tf32 = True
+    r = _run("r18_wc", data, ckpt, "--max-instances", "1")
+    assert r.exit_code == 0, r.output
+    assert not torch.backends.cudnn.allow_tf32 and not torch.backends.cuda.matmul.allow_tf32
