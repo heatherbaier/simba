@@ -54,9 +54,9 @@ def test_global_ps_and_pct_sig(tables):
 
 def test_effect_size_and_spearman(tables):
     es = tables["effect_size"].set_index(["Model", "distance_km"])
-    # Model 1 at 1 km: mean(2*gamma) = 4 -> RMS shift 2; |y0 - label| = 1, 2 -> MAE 1.5
+    # Model 1 at 1 km: mean(2*gamma) = 4 -> RMS shift 2; errors 1, 2 -> RMSE sqrt(2.5)
     assert es.loc[("Model 1", 1.0), "rms_shift"] == pytest.approx(2.0)
-    assert es.loc[("Model 1", 1.0), "shift_pct_of_mae"] == pytest.approx(100 * 2 / 1.5)
+    assert es.loc[("Model 1", 1.0), "shift_pct_of_rmse"] == pytest.approx(100 * 2 / np.sqrt(2.5))
     sp = tables["table5_spearman"].set_index(["Model", "distance_km"])
     assert sp.loc[("Model 1", 1.0), "spearman_rho"] == pytest.approx(1.0)  # larger gamma <-> larger error
     assert np.isnan(sp.loc[("Model 2", 1.0), "spearman_rho"])            # constant gamma: undefined

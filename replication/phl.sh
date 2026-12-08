@@ -140,7 +140,7 @@ python3 -m simba.cli.main map --out figures/phl_map.png --coords-json $DATA_ROOT
   --run "PHL NAT Scores|ViT-SatCLIP L40|$OUT/phl_vit_satclip_l40" \
   --run "PHL NAT Scores|ViT CoordToken|$OUT/phl_vit_coordtoken"
 
-# Draw the global variogram figure (RMS shift as % of MAE against distance, one line per model)
+# Draw the global variogram figure (RMS shift as % of RMSE against distance, one line per model)
 python3 -m simba.cli.main variograms --out figures/phl_variograms.png \
   --run "PHL NAT Scores|LateFusion|$OUT/phl_r18_wc" \
   --run "PHL NAT Scores|CoordConv|$OUT/phl_coordConv" \

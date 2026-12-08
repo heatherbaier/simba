@@ -13,11 +13,11 @@ Tables (numbering as in the manuscript):
     table4_pct_sig         % of instances with BH-corrected q < alpha (Eq. 10)
     table4_pct_sig_raw     the same with uncorrected p < alpha
     table5_spearman        Spearman rho between gamma and |error| per distance, with p-values
-    effect_size            RMS prediction shift sqrt(mean 2*gamma) and that shift as % of MAE
+    effect_size            RMS prediction shift sqrt(mean 2*gamma) and that shift as % of RMSE
     displacement_uncertainty
                            prediction uncertainty from a coordinate-displacement scheme
                            (e.g. DHS's): RMS shift sqrt(E[2*gamma(h)]) over the scheme's
-                           distance distribution, and as % of MAE
+                           distance distribution, and as % of RMSE
     roughness              variogram exponent alpha in gamma ~ h^alpha, with a bootstrap CI
                            over instances (alpha = 2: smooth; alpha < 2: rough at fine scale)
     roughness_pairs        paired bootstrap of alpha differences between models on the
@@ -84,6 +84,19 @@ def accuracy_row(preds: pd.DataFrame) -> dict:
             "MSE": mean_squared_error(y, yhat)}
 
 
+def explained_rmse(simba: pd.DataFrame) -> float:
+    """RMSE of the unperturbed predictions over the explained instances (one per image).
+
+    Shifts are reported as % of this: numerator (RMS shift) and denominator are both
+    root-mean-square, in the outcome's units."""
+    err = simba.groupby("image_name").first()
+    return float(np.sqrt(np.mean((err["y0"] - err["label"]) ** 2)))
+
+
+def _pct(x: float, rmse: float) -> float:
+    return 100 * x / rmse if rmse > 0 else np.nan
+
+
 def per_distance(simba: pd.DataFrame) -> pd.DataFrame:
     """Per-distance statistics for one run."""
     rows = []
@@ -91,7 +104,7 @@ def per_distance(simba: pd.DataFrame) -> pd.DataFrame:
         abs_err = (g["y0"] - g["label"]).abs()
         rho, p = spearmanr(g["gamma"], abs_err) if g["gamma"].nunique() > 1 else (np.nan, np.nan)
         rms_shift = float(np.sqrt(np.mean(2 * g["gamma"])))
-        mae = float(abs_err.mean())
+        rmse = float(np.sqrt(np.mean((g["y0"] - g["label"]) ** 2)))
         rows.append({
             "distance_km": float(d),
             "N": len(g),
@@ -101,8 +114,8 @@ def per_distance(simba: pd.DataFrame) -> pd.DataFrame:
             "spearman_rho": rho,
             "spearman_p": p,
             "rms_shift": rms_shift,
-            "mae_explained": mae,
-            "shift_pct_of_mae": 100 * rms_shift / mae if mae > 0 else np.nan,
+            "rmse_explained": rmse,
+            "shift_pct_of_rmse": _pct(rms_shift, rmse),
         })
     return pd.DataFrame(rows)
 
@@ -192,19 +205,18 @@ def _gamma_matrix(simba: pd.DataFrame) -> tuple[np.ndarray, pd.DataFrame]:
 
 def displacement_rows(simba: pd.DataFrame, schemes: list[Displacement]) -> list[dict]:
     dists, g = _gamma_matrix(simba)
-    err = simba.groupby("image_name").first()
-    mae = float((err["y0"] - err["label"]).abs().mean())
+    rmse = explained_rmse(simba)
     rows = []
     for sc in schemes:
         if sc.max_km > dists[-1] + 1e-9:
-            rows.append({"scheme": sc.label, "N": len(g), "mae_explained": mae,
+            rows.append({"scheme": sc.label, "N": len(g), "rmse_explained": rmse,
                          "note": f"needs SIMBA distances up to {sc.max_km:g} km (largest run: {dists[-1]:g} km)"})
             continue
         e = expected_sq_shift(dists, g.to_numpy(), sc)
         per_inst = np.sqrt(e)
         rms = float(np.sqrt(e.mean()))
-        rows.append({"scheme": sc.label, "N": len(e), "rms_shift": rms, "mae_explained": mae,
-                     "shift_pct_of_mae": 100 * rms / mae if mae > 0 else np.nan,
+        rows.append({"scheme": sc.label, "N": len(e), "rms_shift": rms, "rmse_explained": rmse,
+                     "shift_pct_of_rmse": _pct(rms, rmse),
                      "median_instance_shift": float(np.median(per_inst)),
                      "p90_instance_shift": float(np.quantile(per_inst, 0.9)), "note": ""})
     return rows
@@ -316,16 +328,15 @@ def load_baselines(run: Run) -> pd.DataFrame | None:
 def baseline_rows(simba: pd.DataFrame, attr: pd.DataFrame, n_boot: int, seed: int) -> tuple[pd.DataFrame, dict]:
     """SIMBA vs gradient / GeoShapley / ablation: per-distance agreement and model-level magnitudes.
 
-    Magnitudes are RMS over instances as % of the model's MAE (same scale as ``effect_size``).
+    Magnitudes are RMS over instances as % of the model's RMSE (same scale as ``effect_size``).
     """
     from ..explain.baselines import compare_with_simba
 
     per_d, model = compare_with_simba(simba, attr, n_boot=n_boot, seed=seed)
-    first = simba[simba["distance_km"] == simba["distance_km"].min()]
-    mae = float((first["y0"] - first["label"]).abs().mean())
-    out = {"N": model["N"], "MAE": mae, "grad_rms_per_km": model["rms_grad_per_km"]}
+    rmse = explained_rmse(simba)
+    out = {"N": model["N"], "RMSE": rmse, "grad_rms_per_km": model["rms_grad_per_km"]}
     for k in ("phi_loc", "geo_main", "interaction", "ablation"):
-        out[f"{k}_pct_of_mae"] = 100 * model[f"rms_{k}"] / mae if mae > 0 else np.nan
+        out[f"{k}_pct_of_rmse"] = _pct(model[f"rms_{k}"], rmse)
     return per_d, out
 
 
@@ -382,10 +393,10 @@ def build_tables(runs: list[Run], displacements: list[str] | None = None, n_boot
         "table4_pct_sig": _wide(long, "pct_sig_bh"),
         "table4_pct_sig_raw": _wide(long, "pct_sig_raw"),
         "table5_spearman": spearman,
-        "effect_size": long[["Dataset", "Model", "distance_km", "N", "rms_shift", "mae_explained",
-                             "shift_pct_of_mae"]].copy(),
+        "effect_size": long[["Dataset", "Model", "distance_km", "N", "rms_shift", "rmse_explained",
+                             "shift_pct_of_rmse"]].copy(),
         "displacement_uncertainty": pd.DataFrame(disp_rows, columns=[
-            "Dataset", "Model", "scheme", "N", "rms_shift", "mae_explained", "shift_pct_of_mae",
+            "Dataset", "Model", "scheme", "N", "rms_shift", "rmse_explained", "shift_pct_of_rmse",
             "median_instance_shift", "p90_instance_shift", "note"]),
         "roughness": pd.DataFrame(rough_rows),
         "roughness_pairs": pd.DataFrame(pair_rows, columns=["Dataset", "Model A", "Model B", "N", "alpha_diff",

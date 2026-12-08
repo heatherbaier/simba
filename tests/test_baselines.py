@@ -140,4 +140,4 @@ def test_cli_baselines_then_tables(tmp_path):
     agree = pd.read_csv(out / "baseline_agreement.csv")
     assert list(agree["distance_km"]) == [1.0, 5.0] and (agree["N"] == 4).all()
     mags = pd.read_csv(out / "baseline_magnitudes.csv")
-    assert {"phi_loc_pct_of_mae", "ablation_pct_of_mae", "grad_rms_per_km"} <= set(mags.columns)
+    assert {"phi_loc_pct_of_rmse", "ablation_pct_of_rmse", "grad_rms_per_km"} <= set(mags.columns)

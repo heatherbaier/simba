@@ -114,8 +114,8 @@ Writes these CSVs, numbered as in the manuscript:
 - `table3_global_ps`: mean γ per distance.
 - `table4_pct_sig`: BH-corrected % significant; `table4_pct_sig_raw` is uncorrected.
 - `table5_spearman`: ρ and p-value between γ and absolute error.
-- `effect_size`: RMS prediction shift √(mean 2γ), and that shift as a % of MAE on the explained instances.
-- `displacement_uncertainty`: the prediction uncertainty a coordinate-displacement scheme causes. Each instance's local variogram is interpolated between the SIMBA distances (a power law in each interval) and averaged over the scheme's distance distribution, giving E[(f(c′) − f(c))²] = E[2γ(h)]. Reported as an RMS shift, as % of MAE, and as the median and 90th-percentile instance. The default schemes are the DHS ones (Burgert et al. 2013): urban 0–2 km, and rural 0–5 km with 1% up to 10 km, with distance uniform and direction random. Add your own with `--displacement "label|max_km"` or `"label|max:weight,max:weight"` (repeatable; this replaces the defaults).
+- `effect_size`: RMS prediction shift √(mean 2γ), and that shift as a % of the model's RMSE on the explained instances (both root-mean-square, so the ratio is unit-free).
+- `displacement_uncertainty`: the prediction uncertainty a coordinate-displacement scheme causes. Each instance's local variogram is interpolated between the SIMBA distances (a power law in each interval) and averaged over the scheme's distance distribution, giving E[(f(c′) − f(c))²] = E[2γ(h)]. Reported as an RMS shift, as % of RMSE, and as the median and 90th-percentile instance. The default schemes are the DHS ones (Burgert et al. 2013): urban 0–2 km, and rural 0–5 km with 1% up to 10 km, with distance uniform and direction random. Add your own with `--displacement "label|max_km"` or `"label|max:weight,max:weight"` (repeatable; this replaces the defaults).
 - `roughness`: the exponent α in γ(h) ∝ h^α, fitted to the mean variogram over the SIMBA distances (least squares in log-log), with a 95% bootstrap CI over instances (`--n-boot`, default 2000). α = 2 means the prediction surface is smooth at these scales; α < 2 means it is rough at fine scales. It is NaN for a model whose predictions never change.
 - `roughness_pairs`: the difference in α between every two models on the same dataset, with a paired bootstrap CI and p-value over the instances both explained.
 - `morans_i`: spatial autocorrelation of each instance's local semivariance, per model and distance. Moran's I of log γ with 8-nearest-neighbour weights (great-circle distance, row-standardized) and a one-sided permutation p-value (999 permutations). I > 0 means nearby instances have similar sensitivity. Instances with γ = 0 are left out, so a model that ignores location gets NaN.
@@ -139,11 +139,11 @@ It writes `<run>/simba/baselines.csv` (reruns resume). `tables` then adds:
 - `baseline_agreement`, per distance:
   - `grad_fidelity` = mean γ / mean γ_grad, with a 95% bootstrap CI. A value of 1 at every distance means SIMBA is the squared gradient extrapolated; a value that moves with h means the surface is not locally linear at that scale, which the gradient cannot show.
   - `rho ...`: Spearman correlation between each instance's γ(h) and each baseline's magnitude. A high ρ means the baseline ranks instances the same way.
-- `baseline_magnitudes`, per model: RMS φ_loc, φ_GEO, interaction and ablation as % of MAE (the same scale as `effect_size`), and the RMS gradient per km.
+- `baseline_magnitudes`, per model: RMS φ_loc, φ_GEO, interaction and ablation as % of RMSE (the same scale as `effect_size`), and the RMS gradient per km.
 
 ## 7. Map the results
 
-`map` draws one map panel per model. Each test instance is coloured by its displacement-induced prediction shift (as in `displacement_uncertainty`), as % of that model's MAE, on one log colour scale shared by all panels. Instances whose prediction never changes are hollow grey circles; a run without SIMBA results gets a "Not yet run" placeholder panel. Each panel's subtitle gives the model's RMS shift and roughness α. A PNG (300 dpi) and a vector PDF are written.
+`map` draws one map panel per model. Each test instance is coloured by its displacement-induced prediction shift (as in `displacement_uncertainty`), as % of that model's RMSE, on one log colour scale shared by all panels. Instances whose prediction never changes are hollow grey circles; a run without SIMBA results gets a "Not yet run" placeholder panel. Each panel's subtitle gives the model's RMS shift and roughness α. A PNG (300 dpi) and a vector PDF are written.
 
 ```
 python3 -m simba.cli.main map --out figures/phl_map.png \
@@ -159,7 +159,7 @@ python3 -m simba.cli.main map --out figures/phl_map.png \
 
 ## 8. Plot the global variograms
 
-`variograms` draws one panel per dataset and one line per model: the RMS prediction shift √(mean 2γ) as % of the model's MAE at each SIMBA distance, with a 95% bootstrap band over test instances. Both axes are logarithmic, so a variogram γ ∝ h^α is a straight line of slope α/2; dashed guides show α = 2 (smooth) and α = 1 (rough). Dotted verticals mark the DHS displacement maxima (`--guides-km`, default `2,5`). Each model keeps its colour and marker in every panel. Models with no change at any distance, or without SIMBA results yet, are named in the panel subtitle.
+`variograms` draws one panel per dataset and one line per model: the RMS prediction shift √(mean 2γ) as % of the model's RMSE at each SIMBA distance, with a 95% bootstrap band over test instances. Both axes are logarithmic, so a variogram γ ∝ h^α is a straight line of slope α/2; dashed guides show α = 2 (smooth) and α = 1 (rough). Dotted verticals mark the DHS displacement maxima (`--guides-km`, default `2,5`). Each model keeps its colour and marker in every panel. Models with no change at any distance, or without SIMBA results yet, are named in the panel subtitle.
 
 ```
 python3 -m simba.cli.main variograms --out figures/variograms.png \

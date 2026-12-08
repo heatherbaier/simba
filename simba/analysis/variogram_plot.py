@@ -1,6 +1,6 @@
 """Global variogram figure: one panel per dataset, one line per model.
 
-Each line is the RMS prediction shift sqrt(mean_i 2 gamma_i(h)) as % of the model's MAE
+Each line is the RMS prediction shift sqrt(mean_i 2 gamma_i(h)) as % of the model's RMSE
 (the ``effect_size`` table), at each SIMBA distance, with a 95% bootstrap band over test
 instances. Both axes are logarithmic, so a power-law variogram gamma ~ h^alpha is a straight
 line of slope alpha / 2: slope 1 for a smooth prediction surface (alpha = 2), flatter for a
@@ -18,7 +18,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from .tables import Run, _gamma_matrix
+from .tables import Run, _gamma_matrix, explained_rmse
 
 # Categorical slots 1-6 of the reference palette, in fixed order (validated: adjacent CVD
 # dE >= 11.8, normal-vision dE >= 20.5). Several sit below 3:1 contrast on white, so every
@@ -29,18 +29,17 @@ TEXT, TEXT_MUTED, GRID, FRAME = "#1f1f1f", "#5f5e5a", "#ebeae6", "#b4b3ae"
 
 
 def shift_curve(run_dir: str, n_boot: int = 1000, seed: int = 0) -> Optional[pd.DataFrame]:
-    """distance_km, pct (RMS shift as % of MAE), lo, hi (95% bootstrap), N; None if no SIMBA results."""
+    """distance_km, pct (RMS shift as % of RMSE), lo, hi (95% bootstrap), N; None if no SIMBA results."""
     p = os.path.join(run_dir, "simba", "local_results_bh.csv")
     if not os.path.exists(p):
         return None
     simba = pd.read_csv(p)
     dists, g = _gamma_matrix(simba)
-    first = simba.groupby("image_name").first().loc[g.index]
-    mae = float((first["y0"] - first["label"]).abs().mean())
+    rmse = explained_rmse(simba)
     G = g.to_numpy()
-    pct = 100 * np.sqrt(np.mean(2 * G, axis=0)) / mae
+    pct = 100 * np.sqrt(np.mean(2 * G, axis=0)) / rmse
     idx = np.random.default_rng(seed).integers(0, len(G), size=(n_boot, len(G)))
-    boot = 100 * np.sqrt(np.mean(2 * G[idx], axis=1)) / mae            # [n_boot, n_dists]
+    boot = 100 * np.sqrt(np.mean(2 * G[idx], axis=1)) / rmse           # [n_boot, n_dists]
     lo, hi = np.quantile(boot, [0.025, 0.975], axis=0)
     return pd.DataFrame({"distance_km": dists, "pct": pct, "lo": lo, "hi": hi, "N": len(G)})
 
@@ -164,7 +163,7 @@ def make_variogram_plot(runs: list[Run], out: str, n_boot: int = 1000, seed: int
                 linespacing=1.35)
         ax.set_title(ds, loc="left", color=TEXT, fontweight="bold", fontsize=8.5, pad=16 + 9.5 * len(notes))
 
-    axes[0].set_ylabel("RMS prediction shift (% of model MAE)", color=TEXT, fontsize=7.2)
+    axes[0].set_ylabel("RMS prediction shift (% of model RMSE)", color=TEXT, fontsize=7.2)
     fig.subplots_adjust(left=0.55 / fig_w, right=1 - 0.75 / fig_w, bottom=0.95 / fig_h, top=1 - 0.8 / fig_h,
                         wspace=0.75 / w)
     handles = [Line2D([], [], color=style[m][0], marker=style[m][1], lw=1.4, ms=3.6, mec="white", mew=0.5,
