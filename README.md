@@ -115,6 +115,9 @@ Writes these CSVs, numbered as in the manuscript:
 - `table4_pct_sig`: BH-corrected % significant; `table4_pct_sig_raw` is uncorrected.
 - `table5_spearman`: ρ and p-value between γ and absolute error.
 - `effect_size`: RMS prediction shift √(mean 2γ), and that shift as a % of MAE on the explained instances.
+- `displacement_uncertainty`: the prediction uncertainty a coordinate-displacement scheme causes. Each instance's local variogram is interpolated between the SIMBA distances (a power law in each interval) and averaged over the scheme's distance distribution, giving E[(f(c′) − f(c))²] = E[2γ(h)]. Reported as an RMS shift, as % of MAE, and as the median and 90th-percentile instance. The default schemes are the DHS ones (Burgert et al. 2013): urban 0–2 km, and rural 0–5 km with 1% up to 10 km, with distance uniform and direction random. Add your own with `--displacement "label|max_km"` or `"label|max:weight,max:weight"` (repeatable; this replaces the defaults).
+- `roughness`: the exponent α in γ(h) ∝ h^α, fitted to the mean variogram over the SIMBA distances (least squares in log-log), with a 95% bootstrap CI over instances (`--n-boot`, default 2000). α = 2 means the prediction surface is smooth at these scales; α < 2 means it is rough at fine scales. It is NaN for a model whose predictions never change.
+- `roughness_pairs`: the difference in α between every two models on the same dataset, with a paired bootstrap CI and p-value over the instances both explained.
 - `all_per_distance`: everything above in one long table.
 
 ## Replication scripts

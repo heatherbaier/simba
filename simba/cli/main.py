@@ -297,8 +297,13 @@ def explain_instance_cmd(
 def tables_cmd(
     run: List[str] = typer.Option(..., help="'Dataset|Model|run_dir'; repeat once per trained model, in table order"),
     out_dir: str = typer.Option("tables", help="Folder for the table CSVs"),
+    displacement: Optional[List[str]] = typer.Option(
+        None, help="Displacement scheme 'label|max_km' or 'label|max:w,max:w' (distance ~ Uniform(0, max)); "
+                   "repeatable. Default: DHS urban (0-2 km) and rural (0-5 km, 1% to 10 km)"),
+    n_boot: int = typer.Option(2000, help="Bootstrap replicates for the roughness CIs"),
+    seed: int = typer.Option(0, help="Bootstrap seed"),
 ):
-    """Build Tables 2-5 and the effect-size table from validate + explain outputs.
+    """Build Tables 2-5, effect size, displacement uncertainty and roughness from validate + explain outputs.
 
     Example:
       tables --run "PHL NAT Scores|Late Fusion|artifacts/phl_r18_wc" \\
@@ -306,11 +311,11 @@ def tables_cmd(
     """
     from ..analysis.tables import Run, build_tables, write_tables
 
-    tables = build_tables([Run.parse(r) for r in run])
+    tables = build_tables([Run.parse(r) for r in run], displacements=displacement, n_boot=n_boot, seed=seed)
     for p in write_tables(tables, out_dir):
         typer.echo(f"Wrote {p}")
     with pd.option_context("display.width", 200, "display.max_columns", 20):
-        for name in ("table2_accuracy", "table3_global_ps", "table4_pct_sig"):
+        for name in ("table2_accuracy", "table3_global_ps", "table4_pct_sig", "displacement_uncertainty", "roughness"):
             typer.echo(f"\n{name}\n{tables[name].to_string(index=False)}")
 
 
