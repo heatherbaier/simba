@@ -319,5 +319,29 @@ def tables_cmd(
             typer.echo(f"\n{name}\n{tables[name].to_string(index=False)}")
 
 
+@app.command("map")
+def map_cmd(
+    run: List[str] = typer.Option(..., help="'Dataset|Model|run_dir'; one panel per run, in order. "
+                                  "A run without SIMBA results is drawn as a 'not yet run' placeholder"),
+    out: str = typer.Option(..., help="Output file, e.g. figures/phl_map.png (a PDF and PNG are both written)"),
+    coords_json: Optional[str] = typer.Option(None, help="<prefix>_coords.json: all dataset locations, drawn "
+                                              "faintly for context and used for the map extent"),
+    displacement: Optional[str] = typer.Option(None, help="Scheme as in `tables` (default: DHS rural, "
+                                               "0-5 km with 1% to 10 km)"),
+    basemap: Optional[str] = typer.Option(None, help="Local Natural Earth admin-0 countries GeoJSON "
+                                          "(default: download once to ~/.cache/simba)"),
+    basemap_resolution: str = typer.Option("50m", help="10m (finer coastlines, 13 MB) or 50m (3 MB)"),
+    ncols: int = typer.Option(3, help="Panels per row"),
+    title: Optional[str] = typer.Option(None, help="Figure title (default: none, for a paper figure)"),
+):
+    """Map each test instance's displacement-induced prediction shift, one panel per model."""
+    from ..analysis.maps import make_map
+    from ..analysis.tables import Run
+
+    for p in make_map([Run.parse(r) for r in run], out, scheme_spec=displacement, coords_json=coords_json,
+                      basemap=basemap, basemap_resolution=basemap_resolution, ncols=ncols, title=title):
+        typer.echo(f"Wrote {p}")
+
+
 if __name__ == "__main__":
     app()

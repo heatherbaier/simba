@@ -120,6 +120,22 @@ Writes these CSVs, numbered as in the manuscript:
 - `roughness_pairs`: the difference in α between every two models on the same dataset, with a paired bootstrap CI and p-value over the instances both explained.
 - `all_per_distance`: everything above in one long table.
 
+## 7. Map the results
+
+`map` draws one map panel per model. Each test instance is coloured by its displacement-induced prediction shift (as in `displacement_uncertainty`), as % of that model's MAE, on one log colour scale shared by all panels. Instances whose prediction never changes are hollow grey circles; a run without SIMBA results gets a "Not yet run" placeholder panel. Each panel's subtitle gives the model's RMS shift and roughness α. A PNG (300 dpi) and a vector PDF are written.
+
+```
+python3 -m simba.cli.main map --out figures/phl_map.png \
+  --coords-json ./data/phl_coords.json \
+  --run "PHL NAT Scores|LateFusion|artifacts/phl_r18_wc" \
+  --run "PHL NAT Scores|CoordConv|artifacts/phl_coordConv"
+```
+
+- `--coords-json`: all dataset locations, drawn faintly for context; it also sets the map extent.
+- `--displacement`: the scheme, as in `tables` (default: DHS rural, 0–5 km with 1% to 10 km).
+- The basemap is Natural Earth admin-0 countries, downloaded once from the Natural Earth GitHub repository to `~/.cache/simba`. Use `--basemap-resolution 10m` for finer coastlines (13 MB), or `--basemap file.geojson` for a local copy.
+- `--ncols` (default 3) and `--title` (default none) control the layout.
+
 ## Replication scripts
 
 `replication/phl.sh` and `replication/dhs.sh` run the whole pipeline (train → validate → explain → tables) for the four paper models. `replication/phl_rerun_existing.sh` reruns validate, explain and tables on the already-trained PHL checkpoints, without retraining.

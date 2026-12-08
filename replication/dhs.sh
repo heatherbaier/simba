@@ -120,3 +120,17 @@ python3 -m simba.cli.main tables --out-dir tables/dhs \
   --run "DHS Wealth Index|ViT-SatCLIP L10|$OUT/dhs_vit_satclip_l10" \
   --run "DHS Wealth Index|ViT-SatCLIP L40|$OUT/dhs_vit_satclip_l40" \
   --run "DHS Wealth Index|ViT CoordToken|$OUT/dhs_vit_coordtoken"
+
+# ---------------------------------------------------------------------------
+# 5. Map of each test instance's displacement-induced prediction shift, one panel per model
+#    (writes figures/dhs_map.png and .pdf; runs without SIMBA results become placeholders).
+# ---------------------------------------------------------------------------
+
+# Draw the map figure
+python3 -m simba.cli.main map --out figures/dhs_map.png --coords-json $DATA_ROOT/western_africa_coords.json \
+  --run "DHS Wealth Index|LateFusion|$OUT/dhs_r18_wc" \
+  --run "DHS Wealth Index|CoordConv|$OUT/dhs_coordConv" \
+  --run "DHS Wealth Index|BiasField|$OUT/dhs_biasField" \
+  --run "DHS Wealth Index|ViT-SatCLIP L10|$OUT/dhs_vit_satclip_l10" \
+  --run "DHS Wealth Index|ViT-SatCLIP L40|$OUT/dhs_vit_satclip_l40" \
+  --run "DHS Wealth Index|ViT CoordToken|$OUT/dhs_vit_coordtoken"
