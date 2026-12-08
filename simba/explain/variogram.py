@@ -87,6 +87,22 @@ def perturbation_coords(lat: float, lon: float, distances_km: Sequence[float], m
 # Model evaluation
 # ---------------------------------------------------------------------------
 
+def exact_float32() -> None:
+    """Turn off TF32 for convolutions and matrix multiplies (PyTorch enables it for cuDNN
+    convolutions by default on Ampere and newer GPUs).
+
+    TF32 rounds inputs to a 10-bit mantissa. CoordConv feeds (lat/90, lon/180) into its first
+    convolution, so under TF32 its coordinates are quantized to steps of roughly 1 km in latitude
+    and ~10 km in longitude in the Philippines, and the prediction surface becomes a staircase:
+    zero change for small moves, jumps at the steps. Every evaluation command calls this.
+    """
+    import torch
+
+    torch.backends.cudnn.allow_tf32 = False
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.set_float32_matmul_precision("highest")
+
+
 def make_predict_fn(net, image, device: str = "cpu", max_batch: int = 256) -> PredictFn:
     """Wrap ``net(image, coords)`` as a ``PredictFn`` for one fixed image.
 
@@ -101,6 +117,7 @@ def make_predict_fn(net, image, device: str = "cpu", max_batch: int = 256) -> Pr
     """
     import torch
 
+    exact_float32()
     img = image.to(device).unsqueeze(0)
 
     # Late-fusion models that expose encode_image / predict_from_embeddings: the image is

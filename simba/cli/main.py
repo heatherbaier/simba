@@ -14,7 +14,7 @@ from ..data.adapters import SimbaJSONDataset, JSONGeoAdapter, resolve_json_paths
 from ..data.instance_index import InstanceIndex
 from ..utils.utils import highest_epoch
 from ..explain.variogram import (
-    SimbaConfig, add_bh_correction, explain_instance, instance_rng,
+    SimbaConfig, add_bh_correction, exact_float32, explain_instance, instance_rng,
     make_predict_fn, plot_local_variogram, summarize,
 )
 
@@ -111,6 +111,9 @@ _UNBATCHED_COORD_MODELS = {"geoconv"}
 
 
 def _resolve_device(device: str) -> str:
+    """Device for the evaluation commands (validate, explain, explain-instance, baselines).
+    Also turns off TF32 so they run in exact float32 (see ``exact_float32``); training keeps it."""
+    exact_float32()
     if device.startswith("cuda") and not torch.cuda.is_available():
         typer.echo("CUDA not available; running on CPU.")
         return "cpu"
