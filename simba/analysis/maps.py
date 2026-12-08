@@ -31,12 +31,11 @@ from .tables import (
 NE_URL = ("https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/"
           "ne_{res}_admin_0_countries.geojson")
 
-# Sequential blue ramp, light -> dark (steps 100-700 of the reference palette).
-BLUE_RAMP = ["#cce3fd", "#b6d5f8", "#9dc8f7", "#84b9f3", "#6aabf1", "#519ced", "#338ced",
-             "#257de0", "#2370cd", "#1b64be", "#1757ac", "#0f4a96", "#0e3d7e"]
-LAND, LAND_EDGE = "#efefec", "#b4b3ae"
+# Sequential red ramp (one hue, light -> dark): the shift is an error, so warm, not blue.
+RED_RAMP = ["#fbc4b9", "#f7a191", "#f07c6a", "#e55645", "#cf3328", "#ab1f1a", "#7d1210"]
+LAND, LAND_EDGE, FRAME = "#d9d8d3", "#ffffff", "#b4b3ae"
 TEXT, TEXT_MUTED = "#1f1f1f", "#5f5e5a"
-CONTEXT_PTS, ZERO_EDGE = "#a8a7a2", "#6f6e69"
+CONTEXT_PTS, ZERO_EDGE = "#f1f0ec", "#3f3e3a"
 
 
 # ---------------------------------------------------------------------------
@@ -142,7 +141,7 @@ def make_map(runs: list[Run], out: str, scheme_spec: Optional[str] = None, coord
     else:
         vmin, vmax = 1e-3, 1.0
     norm = LogNorm(vmin=vmin, vmax=vmax)
-    cmap = LinearSegmentedColormap.from_list("simba_blue", BLUE_RAMP)
+    cmap = LinearSegmentedColormap.from_list("simba_red", RED_RAMP)
 
     n = len(runs)
     ncols = min(ncols, n)
@@ -167,24 +166,24 @@ def make_map(runs: list[Run], out: str, scheme_spec: Optional[str] = None, coord
             ax.axis("off")
             continue
         run, d = runs[k], data[k]
-        ax.add_collection(PolyCollection(rings, facecolor=LAND, edgecolor=LAND_EDGE, linewidth=0.35, zorder=0))
+        ax.add_collection(PolyCollection(rings, facecolor=LAND, edgecolor=LAND_EDGE, linewidth=0.4, zorder=0))
         if context is not None:
-            ax.scatter(context[:, 0], context[:, 1], s=0.35, c=CONTEXT_PTS, linewidths=0, alpha=0.45,
+            ax.scatter(context[:, 0], context[:, 1], s=0.3, c=CONTEXT_PTS, linewidths=0, alpha=0.9,
                        rasterized=True, zorder=1)
         if d is None:
             ax.text(0.5, 0.5, "Not yet run", transform=ax.transAxes, ha="center", va="center",
                     color=TEXT_MUTED, fontsize=8.5, style="italic",
-                    bbox=dict(boxstyle="round,pad=0.4", fc="white", ec=LAND_EDGE, lw=0.6))
+                    bbox=dict(boxstyle="round,pad=0.4", fc="white", ec=FRAME, lw=0.6))
             sub = ""
         else:
             zero = ~(d["pct_mae"] > 0)
             dz, dp = d[zero], d[~zero].sort_values("pct_mae")          # largest drawn on top
             if len(dz):
-                ax.scatter(dz["lon"], dz["lat"], s=7, facecolors="none", edgecolors=ZERO_EDGE,
-                           linewidths=0.5, zorder=2, rasterized=True)
+                ax.scatter(dz["lon"], dz["lat"], s=4, facecolors="none", edgecolors=ZERO_EDGE,
+                           linewidths=0.4, zorder=2, rasterized=True)
             if len(dp):
-                ax.scatter(dp["lon"], dp["lat"], s=8, c=dp["pct_mae"].clip(lower=vmin), cmap=cmap, norm=norm,
-                           edgecolors="white", linewidths=0.25, zorder=3, rasterized=True)
+                ax.scatter(dp["lon"], dp["lat"], s=3.5, c=dp["pct_mae"].clip(lower=vmin), cmap=cmap, norm=norm,
+                           linewidths=0, zorder=3, rasterized=True)
             rms, alpha = d["rms_pct"].iloc[0], d["alpha"].iloc[0]
             if zero.all():
                 sub = "no change at any distance"
@@ -197,13 +196,13 @@ def make_map(runs: list[Run], out: str, scheme_spec: Optional[str] = None, coord
         ax.set_aspect(aspect)
         ax.set_facecolor("white")
         for side in ax.spines.values():
-            side.set_color(LAND_EDGE)
+            side.set_color(FRAME)
             side.set_linewidth(0.6)
         ax.xaxis.set_major_locator(MaxNLocator(4, integer=True))
         ax.yaxis.set_major_locator(MaxNLocator(5, integer=True))
         ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: _deg(v, "x")))
         ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: _deg(v, "y")))
-        ax.tick_params(length=2, width=0.5, color=LAND_EDGE, labelcolor=TEXT_MUTED, labelsize=6.3)
+        ax.tick_params(length=2, width=0.5, color=FRAME, labelcolor=TEXT_MUTED, labelsize=6.3)
         row, col = divmod(k, ncols)
         if col != 0:
             ax.tick_params(labelleft=False)
@@ -231,12 +230,12 @@ def make_map(runs: list[Run], out: str, scheme_spec: Optional[str] = None, coord
                  fontsize=6.8, color=TEXT, labelpad=3, linespacing=1.3)
     cb.ax.xaxis.set_label_position("top")
 
-    handles = [Line2D([], [], ls="", marker="o", ms=4.2, mfc=BLUE_RAMP[8], mec="white", mew=0.4,
+    handles = [Line2D([], [], ls="", marker="o", ms=3.2, mfc=RED_RAMP[5], mec="none",
                       label="Test instance (colour = shift)"),
-               Line2D([], [], ls="", marker="o", ms=4, mfc="none", mec=ZERO_EDGE, mew=0.6,
+               Line2D([], [], ls="", marker="o", ms=3, mfc="none", mec=ZERO_EDGE, mew=0.5,
                       label="No change (shift = 0)")]
     if context is not None:
-        handles.append(Line2D([], [], ls="", marker="o", ms=2, mfc=CONTEXT_PTS, mec="none",
+        handles.append(Line2D([], [], ls="", marker="o", ms=2.2, mfc=CONTEXT_PTS, mec=FRAME, mew=0.3,
                               label="All dataset locations"))
     fig.legend(handles=handles, loc="lower left", bbox_to_anchor=(0.53, 0.08 / fig_h), frameon=False,
                fontsize=6.6, labelcolor=TEXT, handletextpad=0.3, borderaxespad=0, ncol=1)
