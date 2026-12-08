@@ -431,7 +431,7 @@ def variograms_cmd(
     guides_km: str = typer.Option("2,5", help="Distances for dotted vertical guides (DHS urban, rural maxima); '' for none"),
     sharey: bool = typer.Option(True, help="Same y-axis range in every panel"),
 ):
-    """Global variograms: RMS prediction shift (% of MAE) against distance, log-log, per dataset."""
+    """Global variograms: RMS prediction shift (% of RMSE) against distance, log-log, per dataset."""
     from ..analysis.tables import Run
     from ..analysis.variogram_plot import make_variogram_plot
 

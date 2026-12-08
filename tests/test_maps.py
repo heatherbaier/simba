@@ -21,7 +21,7 @@ def _run(tmp_path, name, scale, n=20):
 
 def test_instance_shifts_match_displacement_formula(tmp_path):
     df = instance_shifts(str(_run(tmp_path, "a", 0.5)), Displacement.parse("x|5"))
-    # gamma = c h^2 -> E[2 gamma] = 2 c 25 / 3 ; MAE = 2
+    # gamma = c h^2 -> E[2 gamma] = 2 c 25 / 3 ; RMSE = 2
     c = 0.5 * np.arange(1, 21)
     np.testing.assert_allclose(df.loc[[f"i{i}" for i in range(20)], "shift"], np.sqrt(2 * c * 25 / 3), rtol=1e-5)
     assert abs(df["alpha"].iloc[0] - 2) < 1e-9
@@ -45,7 +45,7 @@ def test_make_map_writes_png_and_pdf_with_placeholder_and_zero_panel(tmp_path):
 def test_variogram_plot_curve_and_figure(tmp_path):
     from simba.analysis.variogram_plot import make_variogram_plot, shift_curve
     c = shift_curve(str(_run(tmp_path, "a", 0.5)), n_boot=100)
-    # gamma_i = 0.5 i h^2 -> sqrt(mean 2 gamma) = h sqrt(mean(i)) ; MAE = 2
+    # gamma_i = 0.5 i h^2 -> sqrt(mean 2 gamma) = h sqrt(mean(i)) ; RMSE = 2
     np.testing.assert_allclose(c["pct"], 100 * np.array(D) * np.sqrt(np.mean(np.arange(1, 21))) / 2, rtol=1e-9)
     assert (c["lo"] <= c["pct"]).all() and (c["pct"] <= c["hi"]).all()
     runs = [Run("PHL", "A", str(tmp_path / "a")), Run("PHL", "Zero", str(_run(tmp_path, "z", 0.0))),

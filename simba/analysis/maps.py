@@ -3,7 +3,7 @@ prediction shift.
 
 For each instance, the shift is sqrt(E[2 gamma(h)]) under a displacement scheme (default: DHS
 rural, 0-5 km with 1% to 10 km), computed from its local variogram exactly as in the
-``displacement_uncertainty`` table, and shown as % of that model's MAE. All panels in a figure
+``displacement_uncertainty`` table, and shown as % of that model's RMSE. All panels in a figure
 share one logarithmic colour scale, so models are directly comparable. Instances whose
 prediction never changes (shift 0) are drawn as hollow grey circles. A run without SIMBA
 results is drawn as a "not yet run" placeholder panel.
@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 
 from .tables import (
-    DEFAULT_DISPLACEMENTS, Displacement, Run, _alpha, _gamma_matrix, expected_sq_shift,
+    DEFAULT_DISPLACEMENTS, Displacement, Run, _alpha, _gamma_matrix, expected_sq_shift, explained_rmse,
 )
 
 NE_URL = ("https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/"
@@ -43,7 +43,7 @@ CONTEXT_PTS, ZERO_EDGE = "#f1f0ec", "#3f3e3a"
 # ---------------------------------------------------------------------------
 
 def instance_shifts(run_dir: str, scheme: Displacement) -> Optional[pd.DataFrame]:
-    """Per-instance lat, lon, shift and shift as % of MAE; None if the run has no SIMBA results."""
+    """Per-instance lat, lon, shift and shift as % of RMSE; None if the run has no SIMBA results."""
     p = os.path.join(run_dir, "simba", "local_results_bh.csv")
     if not os.path.exists(p):
         return None
@@ -52,14 +52,14 @@ def instance_shifts(run_dir: str, scheme: Displacement) -> Optional[pd.DataFrame
     if scheme.max_km > dists[-1] + 1e-9:
         raise ValueError(f"{run_dir}: scheme needs SIMBA distances up to {scheme.max_km:g} km")
     first = simba.groupby("image_name").first().loc[g.index]
-    mae = float((first["y0"] - first["label"]).abs().mean())
+    rmse = explained_rmse(simba)
     shift = np.sqrt(expected_sq_shift(dists, g.to_numpy(), scheme))
     mean_g = g.to_numpy().mean(0)
     return pd.DataFrame({
         "lat": first["lat"].to_numpy(), "lon": first["lon"].to_numpy(), "shift": shift,
-        "pct_mae": 100 * shift / mae if mae > 0 else np.nan,
+        "pct_rmse": 100 * shift / rmse if rmse > 0 else np.nan,
     }, index=g.index).assign(
-        rms_pct=100 * math.sqrt(np.mean(shift ** 2)) / mae if mae > 0 else np.nan,
+        rms_pct=100 * math.sqrt(np.mean(shift ** 2)) / rmse if rmse > 0 else np.nan,
         alpha=float(_alpha(np.log(dists), mean_g)[0]),
     )
 
@@ -133,7 +133,7 @@ def make_map(runs: list[Run], out: str, scheme_spec: Optional[str] = None, coord
     aspect = 1 / math.cos(math.radians((lat0 + lat1) / 2))       # degrees of lat per degree of lon on screen
     panel_h = panel_width * (lat1 - lat0) * aspect / (lon1 - lon0)
 
-    positive = np.concatenate([d["pct_mae"].to_numpy() for d in data if d is not None] or [np.array([])])
+    positive = np.concatenate([d["pct_rmse"].to_numpy() for d in data if d is not None] or [np.array([])])
     positive = positive[np.isfinite(positive) & (positive > 0)]
     if len(positive):
         vmax = float(positive.max())
@@ -176,19 +176,19 @@ def make_map(runs: list[Run], out: str, scheme_spec: Optional[str] = None, coord
                     bbox=dict(boxstyle="round,pad=0.4", fc="white", ec=FRAME, lw=0.6))
             sub = ""
         else:
-            zero = ~(d["pct_mae"] > 0)
-            dz, dp = d[zero], d[~zero].sort_values("pct_mae")          # largest drawn on top
+            zero = ~(d["pct_rmse"] > 0)
+            dz, dp = d[zero], d[~zero].sort_values("pct_rmse")          # largest drawn on top
             if len(dz):
                 ax.scatter(dz["lon"], dz["lat"], s=4, facecolors="none", edgecolors=ZERO_EDGE,
                            linewidths=0.4, zorder=2, rasterized=True)
             if len(dp):
-                ax.scatter(dp["lon"], dp["lat"], s=3.5, c=dp["pct_mae"].clip(lower=vmin), cmap=cmap, norm=norm,
+                ax.scatter(dp["lon"], dp["lat"], s=3.5, c=dp["pct_rmse"].clip(lower=vmin), cmap=cmap, norm=norm,
                            linewidths=0, zorder=3, rasterized=True)
             rms, alpha = d["rms_pct"].iloc[0], d["alpha"].iloc[0]
             if zero.all():
                 sub = "no change at any distance"
             else:
-                sub = f"RMS shift {rms:.3g}% of MAE · α = {alpha:.2f}" if np.isfinite(alpha) else f"RMS shift {rms:.3g}% of MAE"
+                sub = f"RMS shift {rms:.3g}% of RMSE · α = {alpha:.2f}" if np.isfinite(alpha) else f"RMS shift {rms:.3g}% of RMSE"
         ax.set_title(run.model, loc="left", color=TEXT, fontweight="bold", pad=11)
         ax.text(0, 1.012, sub, transform=ax.transAxes, ha="left", va="bottom", fontsize=6.8, color=TEXT_MUTED)
         ax.set_xlim(lon0, lon1)
@@ -226,7 +226,7 @@ def make_map(runs: list[Run], out: str, scheme_spec: Optional[str] = None, coord
     cb.update_ticks()
     cb.outline.set_linewidth(0.4)
     cb.ax.tick_params(labelsize=6.3, length=2, width=0.5, colors=TEXT_MUTED)
-    cb.set_label(f"Prediction shift, % of model MAE\n({scheme.label} displacement)",
+    cb.set_label(f"Prediction shift, % of model RMSE\n({scheme.label} displacement)",
                  fontsize=6.8, color=TEXT, labelpad=3, linespacing=1.3)
     cb.ax.xaxis.set_label_position("top")
 
