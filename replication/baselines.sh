@@ -11,6 +11,9 @@ RUNS=/data/hbaier/simba/artifacts        # EDIT: folder holding the phl_bs64_*_v
 PREFIX=phl
 EXPLAIN_ARGS="--data-root $DATA_ROOT --prefix $PREFIX --split test --distances 0.25,1,2,5,10,15 --m 16 --n-null 100 --seed 0"
 
+
+
+
 python3 -m simba.cli.main baselines --model r18_wc --ckpt-dir $RUNS/phl_bs64_r18wc_v4 --data-root $DATA_ROOT --prefix $PREFIX --split test --n-background 64 --seed 0
 
 python3 -m simba.cli.main baselines --model coordConv --ckpt-dir $RUNS/phl_bs64_coordConv_v4 --data-root $DATA_ROOT --prefix $PREFIX --split test --n-background 64 --seed 0
