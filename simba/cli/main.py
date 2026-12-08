@@ -289,6 +289,80 @@ def explain_instance_cmd(
     typer.echo(res.drop(columns="y0").to_string(index=False))
 
 
+@app.command("baselines")
+def baselines_cmd(
+    model: str = typer.Option(..., help="Registered model name, e.g. coordConv"),
+    ckpt_dir: str = typer.Option(..., help="Run directory with model_epoch*.torch and *_indices.txt"),
+    data_root: str = typer.Option(..., help="Folder containing the JSONs and images"),
+    prefix: str = typer.Option(..., help="Dataset prefix, e.g. 'phl' or 'western_africa'"),
+    split: str = typer.Option("test", help="Instances to attribute: test | val | all (use the same as `explain`)"),
+    n_background: int = typer.Option(64, help="Background instances (from the training split) for the Shapley and ablation expectations"),
+    seed: int = 0,
+    max_instances: Optional[int] = typer.Option(None, help="Stop after this many instances (for quick checks)"),
+    coord_batch: int = typer.Option(256, help="Coordinates per forward pass (forced to 1 for geoconv)"),
+    device: str = "cuda",
+    out_dir: Optional[str] = typer.Option(None, help="Output folder (default: <ckpt-dir>/simba, next to the SIMBA results)"),
+):
+    """Baseline location attributions to compare with SIMBA: coordinate gradient,
+    GeoShapley-style two-player Shapley value (image vs location) and location ablation.
+
+    Writes OUT_DIR/baselines.csv (one row per instance; reruns resume) and
+    OUT_DIR/baselines_config.json. `tables` picks the file up and adds the comparison tables.
+    """
+    from ..explain.baselines import Background, attribute_instance
+
+    device = _resolve_device(device)
+    net, ckpt_path = _load_net(model, ckpt_dir, device)
+    ds, _ = _eval_dataset_and_pool(data_root, prefix, ckpt_dir, split, "all")
+    max_batch = 1 if model in _UNBATCHED_COORD_MODELS else coord_batch
+
+    out_dir = out_dir or os.path.join(ckpt_dir, "simba")
+    os.makedirs(out_dir, exist_ok=True)
+    run_cfg = {"model": model, "checkpoint": ckpt_path, "prefix": prefix, "split": split,
+               "n_background": n_background, "seed": seed}
+    cfg_path = os.path.join(out_dir, "baselines_config.json")
+    if os.path.exists(cfg_path):
+        with open(cfg_path) as f:
+            old = json.load(f)
+        if old != run_cfg:
+            raise typer.BadParameter(f"{out_dir} holds baselines with different settings; pass a new --out-dir.\n"
+                                     f"existing: {old}\nnew:      {run_cfg}")
+    else:
+        with open(cfg_path, "w") as f:
+            json.dump(run_cfg, f, indent=2)
+
+    # Background: a fixed random sample of training instances (never val or test).
+    bg_ds, _ = _eval_dataset_and_pool(data_root, prefix, ckpt_dir, "all", "all")
+    held_out = _read_split(ckpt_dir, "val") | _read_split(ckpt_dir, "test")
+    train_keys = sorted(k for k in bg_ds.items if k not in held_out)
+    if not train_keys:
+        raise typer.BadParameter("No training instances for the background.")
+    pick = np.random.default_rng(seed).choice(len(train_keys), size=min(n_background, len(train_keys)), replace=False)
+    bg_ds.items = [train_keys[i] for i in sorted(pick)]
+    bg_images = [bg_ds[i]["image"] for i in range(len(bg_ds))]
+    bg_coords = np.array([_instance_coords(bg_ds, k) for k in bg_ds.items])
+    bg = Background(net, bg_images, bg_coords, device=device, max_batch=max_batch)
+
+    out_csv = os.path.join(out_dir, "baselines.csv")
+    done = set(pd.read_csv(out_csv, usecols=["image_name"])["image_name"]) if os.path.exists(out_csv) else set()
+    typer.echo(f"{len(ds)} instances in split '{split}', {len(done)} already done; background {len(bg_ds)} training instances.")
+
+    n_new = 0
+    for i, name in enumerate(tqdm.tqdm(ds.items, desc="Baselines")):
+        if max_instances is not None and len(done) + n_new >= max_instances:
+            break
+        if name in done:
+            continue
+        item = ds[i]
+        lat, lon = _instance_coords(ds, name)
+        predict = make_predict_fn(net, item["image"], device=device, max_batch=max_batch)
+        row = {"image_name": name, "lat": lat, "lon": lon, "label": float(item["label"]),
+               **attribute_instance(net, item["image"], lat, lon, bg, predict)}
+        pd.DataFrame([row]).to_csv(out_csv, mode="a", header=not os.path.exists(out_csv), index=False)
+        n_new += 1
+    typer.echo(f"Wrote {out_csv}")
+
+
 # ---------------------------------------------------------------------------
 # Paper tables
 # ---------------------------------------------------------------------------
@@ -315,8 +389,10 @@ def tables_cmd(
     for p in write_tables(tables, out_dir):
         typer.echo(f"Wrote {p}")
     with pd.option_context("display.width", 200, "display.max_columns", 20):
-        for name in ("table2_accuracy", "table3_global_ps", "table4_pct_sig", "displacement_uncertainty", "roughness"):
-            typer.echo(f"\n{name}\n{tables[name].to_string(index=False)}")
+        for name in ("table2_accuracy", "table3_global_ps", "table4_pct_sig", "displacement_uncertainty", "roughness",
+                     "baseline_agreement", "baseline_magnitudes"):
+            if name in tables:
+                typer.echo(f"\n{name}\n{tables[name].to_string(index=False)}")
 
 
 @app.command("map")

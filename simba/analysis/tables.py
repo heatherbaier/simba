@@ -255,6 +255,28 @@ def roughness_pair_row(a: pd.DataFrame, b: pd.DataFrame, n_boot: int, seed: int)
     return {"N": len(common), "alpha_diff": diff, "ci_low": float(lo), "ci_high": float(hi), "p_boot": float(p)}
 
 
+def load_baselines(run: Run) -> pd.DataFrame | None:
+    """Per-instance baselines written by `baselines`, or None if that command has not been run."""
+    p = os.path.join(run.path, "simba", "baselines.csv")
+    return pd.read_csv(p) if os.path.exists(p) else None
+
+
+def baseline_rows(simba: pd.DataFrame, attr: pd.DataFrame, n_boot: int, seed: int) -> tuple[pd.DataFrame, dict]:
+    """SIMBA vs gradient / GeoShapley / ablation: per-distance agreement and model-level magnitudes.
+
+    Magnitudes are RMS over instances as % of the model's MAE (same scale as ``effect_size``).
+    """
+    from ..explain.baselines import compare_with_simba
+
+    per_d, model = compare_with_simba(simba, attr, n_boot=n_boot, seed=seed)
+    first = simba[simba["distance_km"] == simba["distance_km"].min()]
+    mae = float((first["y0"] - first["label"]).abs().mean())
+    out = {"N": model["N"], "MAE": mae, "grad_rms_per_km": model["rms_grad_per_km"]}
+    for k in ("phi_loc", "geo_main", "interaction", "ablation"):
+        out[f"{k}_pct_of_mae"] = 100 * model[f"rms_{k}"] / mae if mae > 0 else np.nan
+    return per_d, out
+
+
 def _wide(long: pd.DataFrame, value: str) -> pd.DataFrame:
     w = long.pivot_table(index=["Dataset", "Model"], columns="distance_km", values=value, sort=False)
     w.columns = [_dist_label(c) for c in w.columns]
@@ -272,12 +294,18 @@ def build_tables(runs: list[Run], displacements: list[str] | None = None, n_boot
     schemes = [Displacement.parse(s) for s in (displacements or DEFAULT_DISPLACEMENTS)]
     acc_rows, long_parts, distance_sets = [], [], {}
     disp_rows, rough_rows, simbas = [], [], {}
+    base_parts, base_mag = [], []
     for run in runs:
         acc_rows.append({"Dataset": run.dataset, "Model": run.model, **accuracy_row(load_predictions(run))})
         simba = load_simba(run)
         simbas[(run.dataset, run.model)] = simba
         disp_rows += [{"Dataset": run.dataset, "Model": run.model, **r} for r in displacement_rows(simba, schemes)]
         rough_rows.append({"Dataset": run.dataset, "Model": run.model, **roughness_row(simba, n_boot, seed)})
+        attr = load_baselines(run)
+        if attr is not None:
+            per_d, mag = baseline_rows(simba, attr, n_boot, seed)
+            base_parts.append(per_d.assign(Dataset=run.dataset, Model=run.model))
+            base_mag.append({"Dataset": run.dataset, "Model": run.model, **mag})
         pd_ = per_distance(simba)
         distance_sets[(run.dataset, run.model)] = tuple(pd_["distance_km"])
         long_parts.append(pd_.assign(Dataset=run.dataset, Model=run.model))
@@ -295,7 +323,7 @@ def build_tables(runs: list[Run], displacements: list[str] | None = None, n_boot
 
     long = pd.concat(long_parts, ignore_index=True)
     spearman = long[["Dataset", "Model", "distance_km", "N", "spearman_rho", "spearman_p"]].copy()
-    return {
+    tables = {
         "table2_accuracy": pd.DataFrame(acc_rows),
         "table3_global_ps": _wide(long, "gamma_mean"),
         "table4_pct_sig": _wide(long, "pct_sig_bh"),
@@ -311,6 +339,11 @@ def build_tables(runs: list[Run], displacements: list[str] | None = None, n_boot
                                                             "ci_low", "ci_high", "p_boot"]),
         "all_per_distance": long[["Dataset", "Model", *[c for c in long.columns if c not in ("Dataset", "Model")]]],
     }
+    if base_parts:  # only for runs where `baselines` has been run
+        b = pd.concat(base_parts, ignore_index=True)
+        tables["baseline_agreement"] = b[["Dataset", "Model", *[c for c in b.columns if c not in ("Dataset", "Model")]]]
+        tables["baseline_magnitudes"] = pd.DataFrame(base_mag)
+    return tables
 
 
 def write_tables(tables: dict[str, pd.DataFrame], out_dir: str) -> list[str]:

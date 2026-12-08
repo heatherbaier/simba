@@ -107,6 +107,17 @@ python3 -m simba.cli.main explain --model vit_satclip_l40 --ckpt-dir $OUT/dhs_vi
 # SIMBA for ViT coordinate token (full ViT pass per coordinate, batched: about 10k passes per instance)
 python3 -m simba.cli.main explain --model vit_coordtoken --ckpt-dir $OUT/dhs_vit_coordtoken $EXPLAIN_ARGS
 
+# Baselines to compare with SIMBA: coordinate gradient, GeoShapley-style Shapley value and
+# location ablation. Writes <run>/simba/baselines.csv, which `tables` picks up.
+BASELINE_ARGS="--data-root $DATA_ROOT --prefix $PREFIX --split test --n-background 64 --seed 0"
+python3 -m simba.cli.main baselines --model r18_wc --ckpt-dir $OUT/dhs_r18_wc $BASELINE_ARGS
+python3 -m simba.cli.main baselines --model coordConv --ckpt-dir $OUT/dhs_coordConv $BASELINE_ARGS
+python3 -m simba.cli.main baselines --model biasField --ckpt-dir $OUT/dhs_biasField $BASELINE_ARGS
+python3 -m simba.cli.main baselines --model geoconv --ckpt-dir $OUT/dhs_geoconv $BASELINE_ARGS
+python3 -m simba.cli.main baselines --model vit_satclip_l10 --ckpt-dir $OUT/dhs_vit_satclip_l10 $BASELINE_ARGS
+python3 -m simba.cli.main baselines --model vit_satclip_l40 --ckpt-dir $OUT/dhs_vit_satclip_l40 $BASELINE_ARGS
+python3 -m simba.cli.main baselines --model vit_coordtoken --ckpt-dir $OUT/dhs_vit_coordtoken $BASELINE_ARGS
+
 # ---------------------------------------------------------------------------
 # 4. Tables 2-5 and the effect-size table (written to tables/dhs/).
 # ---------------------------------------------------------------------------
