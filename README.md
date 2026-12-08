@@ -119,6 +119,26 @@ Writes these CSVs, numbered as in the manuscript:
 - `roughness`: the exponent α in γ(h) ∝ h^α, fitted to the mean variogram over the SIMBA distances (least squares in log-log), with a 95% bootstrap CI over instances (`--n-boot`, default 2000). α = 2 means the prediction surface is smooth at these scales; α < 2 means it is rough at fine scales. It is NaN for a model whose predictions never change.
 - `roughness_pairs`: the difference in α between every two models on the same dataset, with a paired bootstrap CI and p-value over the instances both explained.
 - `all_per_distance`: everything above in one long table.
+- `baseline_agreement` and `baseline_magnitudes`: only for runs where `baselines` has been run (see below).
+
+### Baselines: gradient, GeoShapley-style and ablation
+
+`baselines` computes three standard location attributions on the same test instances as `explain`, so SIMBA can be compared with them:
+
+- **Gradient**: ∂f/∂(north, east) by autograd, in prediction units per km. If the prediction surface is linear over h, a random bearing gives the semivariance γ_grad(h) = |∇f|²·h²/4.
+- **GeoShapley-style**: exact Shapley values with two players, the image and the location, over a background of `--n-background` training instances (default 64): `phi_loc` (the location's Shapley value), `geo_main` (the location effect for an average image, GeoShapley's φ_GEO) and `interaction` (image × location). GeoShapley proper uses one player per tabular feature; with an image there are no such features, so this is the exact two-player case.
+- **Ablation**: f(I, c) minus the mean prediction with the location replaced by the background locations. This is the same question as SIMBA at dataset-scale distances.
+
+```
+python3 -m simba.cli.main baselines --model coordConv --ckpt-dir artifacts/cc_v1 \
+  --data-root /path/to/data --prefix phl --split test
+```
+
+It writes `<run>/simba/baselines.csv` (reruns resume). `tables` then adds:
+- `baseline_agreement`, per distance:
+  - `grad_fidelity` = mean γ / mean γ_grad, with a 95% bootstrap CI. A value of 1 at every distance means SIMBA is the squared gradient extrapolated; a value that moves with h means the surface is not locally linear at that scale, which the gradient cannot show.
+  - `rho ...`: Spearman correlation between each instance's γ(h) and each baseline's magnitude. A high ρ means the baseline ranks instances the same way.
+- `baseline_magnitudes`, per model: RMS φ_loc, φ_GEO, interaction and ablation as % of MAE (the same scale as `effect_size`), and the RMS gradient per km.
 
 ## 7. Map the results
 
