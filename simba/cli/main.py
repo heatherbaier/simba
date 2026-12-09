@@ -440,5 +440,38 @@ def variograms_cmd(
         typer.echo(f"Wrote {p}")
 
 
+@app.command("fidelity")
+def fidelity_cmd(
+    run: List[str] = typer.Option(..., help="'Dataset|Model|run_dir'; one panel per dataset, one line per model. "
+                                  "Needs `explain` and `baselines` results"),
+    out: str = typer.Option(..., help="Output file, e.g. figures/fidelity.png (a PDF and PNG are both written)"),
+    n_boot: int = typer.Option(1000, help="Bootstrap replicates for the 95% bands"),
+    shade_km: str = typer.Option("2,5", help="Shaded displacement radii (DHS urban, rural maxima)"),
+):
+    """Gradient fidelity against distance: measured gamma / gradient prediction, per model, log-log."""
+    from ..analysis.baseline_plots import make_fidelity_plot
+    from ..analysis.tables import Run
+
+    a, b = (float(x) for x in shade_km.split(","))
+    for p in make_fidelity_plot([Run.parse(r) for r in run], out, n_boot=n_boot, shade_km=(a, b)):
+        typer.echo(f"Wrote {p}")
+
+
+@app.command("shapley-scatter")
+def shapley_scatter_cmd(
+    run: List[str] = typer.Option(..., help="'Dataset|Model|run_dir'; one panel per run, one row per dataset. "
+                                  "Needs `explain` and `baselines` results"),
+    out: str = typer.Option(..., help="Output file, e.g. figures/shapley_vs_simba.png (a PDF and PNG are both written)"),
+    distance_km: float = typer.Option(5.0, help="SIMBA distance for the x-axis"),
+    ncols: int = typer.Option(3, help="Panels per row"),
+):
+    """Per-instance |location Shapley value| against SIMBA's RMS shift at one distance, one panel per model."""
+    from ..analysis.baseline_plots import make_shapley_scatter
+    from ..analysis.tables import Run
+
+    for p in make_shapley_scatter([Run.parse(r) for r in run], out, distance_km=distance_km, ncols=ncols):
+        typer.echo(f"Wrote {p}")
+
+
 if __name__ == "__main__":
     app()
