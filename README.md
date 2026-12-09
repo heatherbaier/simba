@@ -182,6 +182,16 @@ python3 -m simba.cli.main shapley-scatter --out figures/shapley_vs_simba.png \
   --run "PHL NAT Scores|CoordConv|artifacts/phl_coordConv" --run "DHS Wealth Index|CoordConv|artifacts/dhs_coordConv"
 ```
 
+## 10. Paper Tables 3-6
+
+`paper-tables` writes the revised paper's four results tables, one row per model (`replication/6_tables.sh` runs it for both datasets):
+- `paper_table3_accuracy`: R², RMSE, MAE, MAE with the test coordinates shuffled across instances, and its % increase. The shuffled column needs `validate --shuffle-coords` (NaN otherwise).
+- `paper_table4_displacement`: for each displacement scheme, the RMS shift and the median and 90th-percentile instance shift, all as % of RMSE.
+- `paper_table5_shape`: α with its 95% bootstrap CI, and gradient fidelity with its CI at `--fidelity-km` (default 1, 2, 5 km).
+- `paper_table6_reliance`: RMS location Shapley value and ablation effect as % of RMSE, SIMBA's RMS shift at `--radius-km` (default 5) as % of RMSE, and Spearman ρ(γ, |φ_loc|) at that distance.
+
+Baseline columns are NaN for runs without `baselines` results.
+
 ## Replication scripts
 
 `replication/phl.sh` and `replication/dhs.sh` run the whole pipeline (train → validate → explain → tables) for the four paper models. `replication/phl_rerun_existing.sh` reruns validate, explain and tables on the already-trained PHL checkpoints, without retraining.

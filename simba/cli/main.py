@@ -398,6 +398,33 @@ def tables_cmd(
                 typer.echo(f"\n{name}\n{tables[name].to_string(index=False)}")
 
 
+@app.command("paper-tables")
+def paper_tables_cmd(
+    run: List[str] = typer.Option(..., help="'Dataset|Model|run_dir'; repeat once per model, in table order"),
+    out_dir: str = typer.Option("tables/paper", help="Folder for the table CSVs"),
+    displacement: Optional[List[str]] = typer.Option(
+        None, help="Displacement scheme(s) for Table 4, as in `tables` (default: DHS urban and rural)"),
+    fidelity_km: str = typer.Option("1,2,5", help="Distances for the gradient-fidelity columns of Table 5"),
+    radius_km: float = typer.Option(5.0, help="SIMBA distance for Table 6 (the DHS rural radius)"),
+    n_boot: int = typer.Option(2000, help="Bootstrap replicates for the CIs"),
+    seed: int = typer.Option(0, help="Bootstrap seed"),
+):
+    """Paper Tables 3-6: accuracy (with shuffled-coordinate MAE), displacement uncertainty,
+    shape and gradient agreement, and reliance against displacement sensitivity.
+
+    Needs `validate` (with --shuffle-coords for the shuffled column), `explain` and `baselines`."""
+    from ..analysis.tables import Run, paper_tables, write_tables
+
+    tables = paper_tables([Run.parse(r) for r in run], displacements=displacement,
+                          fidelity_km=tuple(float(x) for x in fidelity_km.split(",")), radius_km=radius_km,
+                          n_boot=n_boot, seed=seed)
+    for p in write_tables(tables, out_dir):
+        typer.echo(f"Wrote {p}")
+    with pd.option_context("display.width", 250, "display.max_columns", 30):
+        for name, df in tables.items():
+            typer.echo(f"\n{name}\n{df.round(4).to_string(index=False)}")
+
+
 @app.command("map")
 def map_cmd(
     run: List[str] = typer.Option(..., help="'Dataset|Model|run_dir'; one panel per run, in order. "

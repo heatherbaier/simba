@@ -420,3 +420,84 @@ def write_tables(tables: dict[str, pd.DataFrame], out_dir: str) -> list[str]:
         df.to_csv(p, index=False)
         paths.append(p)
     return paths
+
+
+# ---------------------------------------------------------------------------
+# Paper tables 3-6 (one row per model)
+# ---------------------------------------------------------------------------
+
+def accuracy_paper_row(preds: pd.DataFrame) -> dict:
+    """R2, RMSE, MAE, and MAE with test coordinates shuffled across instances (NaN unless
+    `validate --shuffle-coords` has been run)."""
+    y, yhat = preds["label"], preds["pred"]
+    mae = mean_absolute_error(y, yhat)
+    row = {"N": len(preds), "R2": r2_score(y, yhat), "RMSE": float(np.sqrt(mean_squared_error(y, yhat))),
+           "MAE": mae, "MAE_shuffled_coords": np.nan, "shuffle_mae_increase_pct": np.nan}
+    if "pred_shuffled" in preds:
+        shuf = mean_absolute_error(y, preds["pred_shuffled"])
+        row.update(MAE_shuffled_coords=shuf, shuffle_mae_increase_pct=100 * (shuf / mae - 1) if mae > 0 else np.nan)
+    return row
+
+
+def paper_tables(runs: list[Run], displacements: list[str] | None = None, fidelity_km=(1.0, 2.0, 5.0),
+                 radius_km: float = 5.0, n_boot: int = 2000, seed: int = 0) -> dict[str, pd.DataFrame]:
+    """Tables 3-6 of the revised paper, one row per run, in the order given.
+
+    * paper_table3_accuracy: R2, RMSE, MAE, MAE with shuffled coordinates and its % increase.
+    * paper_table4_displacement: per displacement scheme, RMS shift, median and 90th-percentile
+      instance shift, all as % of RMSE.
+    * paper_table5_shape: alpha with its 95% CI; gradient fidelity (with CI) at ``fidelity_km``.
+    * paper_table6_reliance: RMS location Shapley value and ablation effect as % of RMSE, the SIMBA
+      RMS shift at ``radius_km`` as % of RMSE, and Spearman rho(gamma, |phi_loc|) at ``radius_km``.
+
+    Baseline columns are NaN for runs without `baselines` results.
+    """
+    from ..explain.baselines import compare_with_simba
+
+    schemes = [Displacement.parse(s) for s in (displacements or DEFAULT_DISPLACEMENTS)]
+    t3, t4, t5, t6 = [], [], [], []
+    for run in runs:
+        key = {"Dataset": run.dataset, "Model": run.model}
+        t3.append({**key, **accuracy_paper_row(load_predictions(run))})
+
+        simba = load_simba(run)
+        rmse = explained_rmse(simba)
+        dists, g = _gamma_matrix(simba)
+        row4 = {**key, "N": len(g), "RMSE": rmse}
+        for sc in schemes:
+            if sc.max_km > dists[-1] + 1e-9:
+                row4.update({f"{sc.label}: {c}": np.nan for c in ("shift_pct", "median_pct", "p90_pct")})
+                continue
+            per_inst = np.sqrt(expected_sq_shift(dists, g.to_numpy(), sc))
+            row4.update({f"{sc.label}: shift_pct": _pct(float(np.sqrt(np.mean(per_inst ** 2))), rmse),
+                         f"{sc.label}: median_pct": _pct(float(np.median(per_inst)), rmse),
+                         f"{sc.label}: p90_pct": _pct(float(np.quantile(per_inst, 0.9)), rmse)})
+        t4.append(row4)
+
+        rough = roughness_row(simba, n_boot, seed)
+        row5 = {**key, "N": rough["N"], "alpha": rough["alpha"], "alpha_ci_low": rough["alpha_ci_low"],
+                "alpha_ci_high": rough["alpha_ci_high"]}
+        attr = load_baselines(run)
+        agree = compare_with_simba(simba, attr, n_boot=n_boot, seed=seed)[0] if attr is not None else None
+        for d in fidelity_km:
+            r = agree[np.isclose(agree["distance_km"], d)] if agree is not None else pd.DataFrame()
+            get = (lambda c: float(r[c].iloc[0])) if len(r) else (lambda c: np.nan)
+            row5.update({f"fidelity_{d:g}km": get("grad_fidelity"), f"fidelity_{d:g}km_ci_low": get("fidelity_ci_low"),
+                         f"fidelity_{d:g}km_ci_high": get("fidelity_ci_high")})
+        t5.append(row5)
+
+        at_r = simba[np.isclose(simba["distance_km"], radius_km)]
+        shift = _pct(float(np.sqrt(np.mean(2 * at_r["gamma"]))), rmse) if len(at_r) else np.nan
+        row6 = {**key, "N": len(g), "phi_loc_pct": np.nan, "ablation_pct": np.nan,
+                f"simba_shift_{radius_km:g}km_pct": shift, f"rho_gamma_phi_{radius_km:g}km": np.nan}
+        if attr is not None:
+            a = attr.set_index("image_name").loc[lambda d: d.index.isin(g.index)]
+            row6.update(phi_loc_pct=_pct(float(np.sqrt(np.mean(a["phi_loc"] ** 2))), rmse),
+                        ablation_pct=_pct(float(np.sqrt(np.mean(a["ablation"] ** 2))), rmse))
+            r = agree[np.isclose(agree["distance_km"], radius_km)]
+            if len(r):
+                row6[f"rho_gamma_phi_{radius_km:g}km"] = float(r["rho GeoShapley |phi_loc|"].iloc[0])
+        t6.append(row6)
+
+    return {"paper_table3_accuracy": pd.DataFrame(t3), "paper_table4_displacement": pd.DataFrame(t4),
+            "paper_table5_shape": pd.DataFrame(t5), "paper_table6_reliance": pd.DataFrame(t6)}
