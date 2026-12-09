@@ -1,9 +1,0 @@
-Dataset,Architecture,R2,MAE,MSE
-PHL NAT Scores,Late Fusion,0.298,21.355,762.8
-PHL NAT Scores,CoordConv,0.414,19.347,636.543
-PHL NAT Scores,BiasField,0.182,23.318,888.472
-PHL NAT Scores,GeoConv,0.138,24.801,936.279
-Western Africa WI,Late Fusion,0.575,0.086,0.014
-Western Africa WI,CoordConv,0.611,0.079,0.013
-Western Africa WI,BiasField,0.572,0.088,0.014
-Western Africa WI,GeoConv,0.62,0.078,0.012
