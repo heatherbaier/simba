@@ -167,6 +167,21 @@ python3 -m simba.cli.main variograms --out figures/variograms.png \
   --run "DHS Wealth Index|CoordConv|artifacts/dhs_coordConv"
 ```
 
+## 9. Compare SIMBA with the baselines (figures)
+
+Both figures need `explain` and `baselines` results for each run, and keep the colours and markers of the variograms figure.
+
+`fidelity`: gradient fidelity against distance, one panel per dataset, one line per model. Fidelity is the measured mean γ(h) divided by the gradient's prediction |∇f|²h²/4 (the `baseline_agreement` table), with a 95% bootstrap band. The dashed line at 1 means the gradient predicts the displacement effect exactly; above 1 it understates it, below 1 it overstates it. The DHS displacement radii are shaded (`--shade-km`, default `2,5`).
+
+`shapley-scatter`: per-instance |location Shapley value| against SIMBA's RMS prediction shift at one distance (`--distance-km`, default 5), one panel per model (`--ncols` per row, default 3), grouped by dataset. Both axes are % of the model's RMSE and shared by all panels; the dashed diagonal marks equal size. Each panel prints Spearman ρ over all instances (the same value as in `baseline_agreement`).
+
+```
+python3 -m simba.cli.main fidelity --out figures/fidelity.png \
+  --run "PHL NAT Scores|CoordConv|artifacts/phl_coordConv" --run "DHS Wealth Index|CoordConv|artifacts/dhs_coordConv"
+python3 -m simba.cli.main shapley-scatter --out figures/shapley_vs_simba.png \
+  --run "PHL NAT Scores|CoordConv|artifacts/phl_coordConv" --run "DHS Wealth Index|CoordConv|artifacts/dhs_coordConv"
+```
+
 ## Replication scripts
 
 `replication/phl.sh` and `replication/dhs.sh` run the whole pipeline (train → validate → explain → tables) for the four paper models. `replication/phl_rerun_existing.sh` reruns validate, explain and tables on the already-trained PHL checkpoints, without retraining.
