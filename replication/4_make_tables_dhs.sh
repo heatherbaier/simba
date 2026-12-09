@@ -8,13 +8,13 @@ set -euo pipefail
 
 DATA_ROOT=/data/hbaier/data_jsons                 # EDIT: folder with phl_coords.json, phl_ys.json and images
 RUNS=/data/hbaier/simba/artifacts        # EDIT: folder holding the phl_bs64_*_v4 run folders
-PREFIX=western_africa
-EXPLAIN_ARGS="--data-root $DATA_ROOT --prefix $PREFIX --split test --distances 0.25,1,2,5,10,15 --m 16 --n-null 100 --seed 0"
 
-# ---------------------------------------------------------------------------
-# 1. Test-set predictions with the best checkpoint, no augmentation (Table 2 inputs)
-# ---------------------------------------------------------------------------
-
-python3 -m simba.cli.main tables --out-dir tables/wa_v4 \
-  --run "DHS Western Africa Scores|Late Fusion|$RUN/wa_bs64_r18wc_v4" \
-  --run "DHS Western Africa Scores|CoordConv|$RUNS/wa_bs64_coordConv_v4"
+# Build the PHL ViT tables from the three runs' predictions and SIMBA results
+python3 -m simba.cli.main tables --out-dir tables/western_africa \
+  --run "DHS Western Africa | Late Fusion |$RUNS/wa_bs64_r18wc_v4" \
+  --run "DHS Western Africa | CoordConv |$RUNS/wa_bs64_coordConv_v4" \
+  --run "DHS Western Africa | BiasField |$RUNS/wa_bs64_biasField_v4" \
+  --run "DHS Western Africa | SatCLIP L10 |$RUNS/wa_vit_satclip_l10" \
+  --run "DHS Western Africa | SatCLIP L40 |$RUNS/wa_vit_satclip_l40" \
+  --run "DHS Western Africa | CoordToken |$RUNS/wa_vit_coordtoken"
+  

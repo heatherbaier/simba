@@ -2,3 +2,6 @@ Dataset,Model,N,0.25 km,1 km,2 km,5 km,10 km,15 km
 DHS Western Africa,Late Fusion,1268,0.0,0.0,0.0,0.0,0.0,0.0
 DHS Western Africa,CoordConv,1268,0.0,0.0,0.0,0.0,0.0,0.0
 DHS Western Africa,BiasField,1268,0.0,0.0,0.0,0.0,0.0,0.0
+DHS Western Africa,SatCLIP L10,1268,0.0,0.0,0.0,0.0,0.0,0.0
+DHS Western Africa,SatCLIP L40,1268,0.0,0.0,0.0,0.0,0.0,0.0
+DHS Western Africa,CoordToken,1268,0.0,0.0,0.0,0.0,0.0,0.0
