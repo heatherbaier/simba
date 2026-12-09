@@ -51,3 +51,51 @@ def test_figures_write_png_and_pdf(tmp_path):
         kw = {"n_boot": 50} if make is make_fidelity_plot else {}
         paths = make(rs, str(tmp_path / "fig" / name), **kw)
         assert sorted(p.rsplit(".", 1)[1] for p in paths) == ["pdf", "png"]
+
+
+def _with_preds(path, shuffled=True):
+    import pathlib
+    p = pathlib.Path(path)
+    (p / "model_epoch1.torch").write_bytes(b"")
+    df = pd.DataFrame({"label": [0.0, 0.0, 0.0, 0.0], "pred": [1.0, -1.0, 2.0, -2.0]})
+    if shuffled:
+        df["pred_shuffled"] = 2 * df["pred"]
+    df.to_csv(p / "test_preds_epoch1.csv", index=False)
+    return path
+
+
+def test_paper_tables(tmp_path):
+    from simba.analysis.tables import paper_tables
+
+    smooth = _with_preds(fake_run(tmp_path, "s"))
+    rough = _with_preds(fake_run(tmp_path, "r", alpha=1.0, seed=1), shuffled=False)
+    no_base = _with_preds(fake_run(tmp_path, "n", seed=2))
+    import os
+    os.remove(f"{no_base}/simba/baselines.csv")
+    t = paper_tables([Run("PHL", "Smooth", smooth), Run("PHL", "Rough", rough), Run("PHL", "NoBase", no_base)],
+                     n_boot=50)
+    t3 = t["paper_table3_accuracy"].set_index("Model")
+    assert t3.loc["Smooth", "MAE"] == pytest.approx(1.5) and t3.loc["Smooth", "RMSE"] == pytest.approx(np.sqrt(2.5))
+    assert t3.loc["Smooth", "MAE_shuffled_coords"] == pytest.approx(3.0)
+    assert t3.loc["Smooth", "shuffle_mae_increase_pct"] == pytest.approx(100.0)
+    assert np.isnan(t3.loc["Rough", "MAE_shuffled_coords"])
+
+    t5 = t["paper_table5_shape"].set_index("Model")
+    assert t5.loc["Smooth", "alpha"] == pytest.approx(2.0)
+    for d in ("1", "2", "5"):
+        assert t5.loc["Smooth", f"fidelity_{d}km"] == pytest.approx(1.0)
+    assert t5.loc["Rough", "fidelity_5km"] == pytest.approx(1 / 5)        # gamma ~ h, gradient matched at 1 km
+    assert np.isnan(t5.loc["NoBase", "fidelity_1km"]) and np.isfinite(t5.loc["NoBase", "alpha"])
+
+    simba = pd.read_csv(f"{smooth}/simba/local_results_bh.csv")
+    attr = pd.read_csv(f"{smooth}/simba/baselines.csv")
+    rmse = np.sqrt(np.mean(simba.groupby("image_name").first()["y0"] ** 2))
+    g5 = simba[simba["distance_km"] == 5]["gamma"]
+    t6 = t["paper_table6_reliance"].set_index("Model")
+    assert t6.loc["Smooth", "simba_shift_5km_pct"] == pytest.approx(100 * np.sqrt(np.mean(2 * g5)) / rmse)
+    assert t6.loc["Smooth", "phi_loc_pct"] == pytest.approx(100 * np.sqrt(np.mean(attr["phi_loc"] ** 2)) / rmse)
+    assert np.isnan(t6.loc["NoBase", "phi_loc_pct"])
+
+    t4 = t["paper_table4_displacement"].set_index("Model")
+    assert {"DHS urban (0-2 km): shift_pct", "DHS rural (0-5 km, 1% to 10 km): p90_pct"} <= set(t4.columns)
+    assert (t4.loc["Smooth", "DHS urban (0-2 km): shift_pct"] < t4.loc["Smooth", "DHS rural (0-5 km, 1% to 10 km): shift_pct"])
