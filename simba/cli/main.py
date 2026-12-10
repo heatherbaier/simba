@@ -379,6 +379,7 @@ def tables_cmd(
                    "repeatable. Default: DHS urban (0-2 km) and rural (0-5 km, 1% to 10 km)"),
     n_boot: int = typer.Option(2000, help="Bootstrap replicates for the roughness CIs"),
     seed: int = typer.Option(0, help="Bootstrap seed"),
+    tau: str = typer.Option("0.05,0.1,0.25", help="Thresholds for share_moved, as fractions of the test RMSE"),
 ):
     """Build Tables 2-5, effect size, displacement uncertainty and roughness from validate + explain outputs.
 
@@ -388,7 +389,8 @@ def tables_cmd(
     """
     from ..analysis.tables import Run, build_tables, write_tables
 
-    tables = build_tables([Run.parse(r) for r in run], displacements=displacement, n_boot=n_boot, seed=seed)
+    tables = build_tables([Run.parse(r) for r in run], displacements=displacement, n_boot=n_boot, seed=seed,
+                          taus=tuple(float(x) for x in tau.split(",")))
     for p in write_tables(tables, out_dir):
         typer.echo(f"Wrote {p}")
     with pd.option_context("display.width", 200, "display.max_columns", 20):
@@ -408,16 +410,24 @@ def paper_tables_cmd(
     radius_km: float = typer.Option(5.0, help="SIMBA distance for Table 6 (the DHS rural radius)"),
     n_boot: int = typer.Option(2000, help="Bootstrap replicates for the CIs"),
     seed: int = typer.Option(0, help="Bootstrap seed"),
+    which: str = typer.Option("3,4,5,6,7", help="Which paper tables to build"),
+    tau: float = typer.Option(0.10, help="Table 7: threshold for the share of predictions moved, as a fraction of RMSE"),
+    tradeoff_at: Optional[List[str]] = typer.Option(
+        None, help="Table 7: 'Dataset=2' (km) or 'Dataset=rural' (a displacement scheme); repeatable. "
+                   "Default: datasets starting with 'DHS' use the rural scheme, others 2 km"),
 ):
-    """Paper Tables 3-6: accuracy (with shuffled-coordinate MAE), displacement uncertainty,
-    shape and gradient agreement, and reliance against displacement sensitivity.
+    """Paper Tables 3-7: accuracy (with shuffled-coordinate MAE), displacement uncertainty,
+    shape and gradient agreement, reliance against displacement sensitivity, and the
+    accuracy-sensitivity trade-off (Table 7, one row per model with the datasets side by side:
+    pass the runs of all datasets in one call).
 
     Needs `validate` (with --shuffle-coords for the shuffled column), `explain` and `baselines`."""
     from ..analysis.tables import Run, paper_tables, write_tables
 
     tables = paper_tables([Run.parse(r) for r in run], displacements=displacement,
                           fidelity_km=tuple(float(x) for x in fidelity_km.split(",")), radius_km=radius_km,
-                          n_boot=n_boot, seed=seed)
+                          n_boot=n_boot, seed=seed, which=tuple(int(x) for x in which.split(",")), tau=tau,
+                          tradeoff_at=dict(t.split("=", 1) for t in (tradeoff_at or [])))
     for p in write_tables(tables, out_dir):
         typer.echo(f"Wrote {p}")
     with pd.option_context("display.width", 250, "display.max_columns", 30):

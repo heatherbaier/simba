@@ -119,6 +119,8 @@ Writes these CSVs, numbered as in the manuscript:
 - `roughness`: the exponent α in γ(h) ∝ h^α, fitted to the mean variogram over the SIMBA distances (least squares in log-log), with a 95% bootstrap CI over instances (`--n-boot`, default 2000). α = 2 means the prediction surface is smooth at these scales; α < 2 means it is rough at fine scales. It is NaN for a model whose predictions never change.
 - `roughness_pairs`: the difference in α between every two models on the same dataset, with a paired bootstrap CI and p-value over the instances both explained.
 - `morans_i`: spatial autocorrelation of each instance's local semivariance, per model and distance. Moran's I of log γ with 8-nearest-neighbour weights (great-circle distance, row-standardized) and a one-sided permutation p-value (999 permutations). I > 0 means nearby instances have similar sensitivity. Instances with γ = 0 are left out, so a model that ignores location gets NaN.
+- `error_adjusted_rmse`: the test RMSE a model would have if every coordinate were off by h (each SIMBA distance) or displaced by a scheme (`scheme` column): RMSE_adj = √(RMSE² + E[δ²]), with E[δ²] = mean 2γ(h) (or the scheme average used in `displacement_uncertainty`), and `pct_increase` = 100(RMSE_adj/RMSE − 1) = 100(√(1 + s²) − 1), s = RMS shift / RMSE. The cross term 2E[(y − ŷ)δ] is taken as 0 (random displacement direction); it can't be checked because `explain` saves only γ, not each perturbed prediction. RMSE here is the test RMSE from `validate`, as in `table2_accuracy`.
+- `share_moved`: % of instances whose shift √(2γₓ(h)) (or √ of the scheme-averaged 2γₓ) exceeds τ·RMSE, for τ in `--tau` (default 0.05, 0.1, 0.25 of RMSE).
 - `all_per_distance`: everything above in one long table.
 - `baseline_agreement` and `baseline_magnitudes`: only for runs where `baselines` has been run (see below).
 
@@ -182,15 +184,17 @@ python3 -m simba.cli.main shapley-scatter --out figures/shapley_vs_simba.png \
   --run "PHL NAT Scores|CoordConv|artifacts/phl_coordConv" --run "DHS Wealth Index|CoordConv|artifacts/dhs_coordConv"
 ```
 
-## 10. Paper Tables 3-6
+## 10. Paper Tables 3-7
 
-`paper-tables` writes the revised paper's four results tables, one row per model (`replication/6_tables.sh` runs it for both datasets):
+`paper-tables` writes the revised paper's results tables, one row per model (`replication/6_tables.sh` runs it for both datasets):
 - `paper_table3_accuracy`: R², RMSE, MAE, MAE with the test coordinates shuffled across instances, and its % increase. The shuffled column needs `validate --shuffle-coords` (NaN otherwise).
 - `paper_table4_displacement`: for each displacement scheme, the RMS shift and the median and 90th-percentile instance shift, all as % of RMSE.
 - `paper_table5_shape`: α with its 95% bootstrap CI, and gradient fidelity with its CI at `--fidelity-km` (default 1, 2, 5 km).
 - `paper_table6_reliance`: RMS location Shapley value and ablation effect as % of RMSE, SIMBA's RMS shift at `--radius-km` (default 5) as % of RMSE, and Spearman ρ(γ, |φ_loc|) at that distance.
 
-Baseline columns are NaN for runs without `baselines` results.
+- `paper_table7_tradeoff`: accuracy against sensitivity, one row per model with the datasets side by side: R², RMSE, % RMSE increase (`error_adjusted_rmse`) and the % of instances moved by more than `--tau` (default 0.10) of RMSE. PHL-style datasets are evaluated at 2 km, datasets whose name starts with "DHS" under the rural scheme; change this with `--tradeoff-at "Dataset=5"` or `"Dataset=urban"`. Pass the runs of both datasets in one call.
+
+`--which` picks tables (default `3,4,5,6,7`). Baseline columns are NaN for runs without `baselines` results.
 
 ## Replication scripts
 
