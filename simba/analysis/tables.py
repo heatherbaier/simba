@@ -24,6 +24,9 @@ Tables (numbering as in the manuscript):
                            same dataset (same instances)
     morans_i               spatial autocorrelation of log local semivariance across instances
                            (Moran's I, k-nearest-neighbour weights, permutation p-value)
+    error_adjusted_rmse    RMSE if coordinates were off by h (or by a displacement scheme):
+                           sqrt(RMSE^2 + E[delta^2]), E[delta^2] = mean 2*gamma, and its % increase
+    share_moved            % of instances whose shift sqrt(2*gamma_x) exceeds tau * RMSE
 
 Table 5, the effect size and the displacement table use the unperturbed prediction `y0` and `label`
 stored by `explain`, so they are computed over exactly the explained instances
@@ -319,6 +322,46 @@ def morans_rows(simba: pd.DataFrame, k: int = 8, n_perm: int = 999, seed: int = 
     return rows
 
 
+# ---------------------------------------------------------------------------
+# Accuracy-sensitivity trade-off: error-adjusted RMSE and share of predictions moved
+# ---------------------------------------------------------------------------
+
+DEFAULT_TAUS = (0.05, 0.10, 0.25)
+
+
+def test_rmse(preds: pd.DataFrame) -> float:
+    """RMSE of the unaugmented test predictions (`validate`), as in Table 2/3."""
+    return float(np.sqrt(mean_squared_error(preds["label"], preds["pred"])))
+
+
+def tradeoff_rows(simba: pd.DataFrame, rmse: float, schemes: list[Displacement],
+                  taus=DEFAULT_TAUS) -> tuple[list[dict], list[dict]]:
+    """Error-adjusted RMSE and share of instances moved, at every SIMBA distance and per scheme.
+
+    A coordinate error that shifts a prediction by delta changes the expected squared error to
+    E[e^2] + E[delta^2] + 2 E[e delta]; the cross term is taken as 0 (random displacement
+    direction), so RMSE_adj = sqrt(RMSE^2 + E[delta^2]) with E[delta^2] = mean_x 2 gamma_x(h), or
+    the scheme-averaged mean squared shift (``expected_sq_shift``) for a displacement scheme.
+    The per-instance shift is sqrt(2 gamma_x(h)) (or sqrt of the scheme-averaged value).
+    """
+    dists, g = _gamma_matrix(simba)
+    G = g.to_numpy()
+    targets = [(float(d), "", 2 * G[:, j]) for j, d in enumerate(dists)]
+    for sc in schemes:
+        if sc.max_km <= dists[-1] + 1e-9:
+            targets.append((np.nan, sc.label, expected_sq_shift(dists, G, sc)))
+    adj, share = [], []
+    for d, scheme, sq in targets:  # sq: per-instance mean squared shift
+        rmse_adj = float(np.sqrt(rmse ** 2 + sq.mean()))
+        adj.append({"distance_km": d, "scheme": scheme, "N": len(sq), "RMSE": rmse, "RMSE_adj": rmse_adj,
+                    "pct_increase": 100 * (rmse_adj / rmse - 1) if rmse > 0 else np.nan})
+        shift = np.sqrt(sq)
+        for t in taus:
+            share.append({"distance_km": d, "scheme": scheme, "N": len(sq), "tau_frac": float(t),
+                          "tau_value": float(t) * rmse, "pct_instances": 100 * float(np.mean(shift > t * rmse))})
+    return adj, share
+
+
 def load_baselines(run: Run) -> pd.DataFrame | None:
     """Per-instance baselines written by `baselines`, or None if that command has not been run."""
     p = os.path.join(run.path, "simba", "baselines.csv")
@@ -348,7 +391,7 @@ def _wide(long: pd.DataFrame, value: str) -> pd.DataFrame:
 
 
 def build_tables(runs: list[Run], displacements: list[str] | None = None, n_boot: int = 2000,
-                 seed: int = 0) -> dict[str, pd.DataFrame]:
+                 seed: int = 0, taus=DEFAULT_TAUS) -> dict[str, pd.DataFrame]:
     """All paper tables for the given runs, in the order the runs are listed.
 
     ``displacements``: specs for ``Displacement.parse`` (default: the DHS urban and rural schemes).
@@ -358,9 +401,15 @@ def build_tables(runs: list[Run], displacements: list[str] | None = None, n_boot
     acc_rows, long_parts, distance_sets = [], [], {}
     disp_rows, rough_rows, simbas = [], [], {}
     base_parts, base_mag, moran_rows = [], [], []
+    adj_rows, share_rows = [], []
     for run in runs:
-        acc_rows.append({"Dataset": run.dataset, "Model": run.model, **accuracy_row(load_predictions(run))})
+        preds = load_predictions(run)
+        acc_rows.append({"Dataset": run.dataset, "Model": run.model, **accuracy_row(preds)})
         simba = load_simba(run)
+        adj, share = tradeoff_rows(simba, test_rmse(preds), schemes, taus)
+        key = {"Dataset": run.dataset, "Model": run.model}
+        adj_rows += [{**key, **r} for r in adj]
+        share_rows += [{**key, **r} for r in share]
         simbas[(run.dataset, run.model)] = simba
         disp_rows += [{"Dataset": run.dataset, "Model": run.model, **r} for r in displacement_rows(simba, schemes)]
         rough_rows.append({"Dataset": run.dataset, "Model": run.model, **roughness_row(simba, n_boot, seed)})
@@ -401,6 +450,10 @@ def build_tables(runs: list[Run], displacements: list[str] | None = None, n_boot
         "roughness": pd.DataFrame(rough_rows),
         "roughness_pairs": pd.DataFrame(pair_rows, columns=["Dataset", "Model A", "Model B", "N", "alpha_diff",
                                                             "ci_low", "ci_high", "p_boot"]),
+        "error_adjusted_rmse": pd.DataFrame(adj_rows, columns=["Dataset", "Model", "distance_km", "scheme", "N",
+                                                               "RMSE", "RMSE_adj", "pct_increase"]),
+        "share_moved": pd.DataFrame(share_rows, columns=["Dataset", "Model", "distance_km", "scheme", "N",
+                                                         "tau_frac", "tau_value", "pct_instances"]),
         "morans_i": pd.DataFrame(moran_rows, columns=["Dataset", "Model", "distance_km", "N", "morans_i",
                                                       "expected_i", "p_perm"]),
         "all_per_distance": long[["Dataset", "Model", *[c for c in long.columns if c not in ("Dataset", "Model")]]],
@@ -439,8 +492,59 @@ def accuracy_paper_row(preds: pd.DataFrame) -> dict:
     return row
 
 
+def _tradeoff_target(dataset: str, tradeoff_at: dict | None, schemes: list[Displacement]):
+    """Where Table 7 evaluates a dataset: ``("km", h)`` or ``("scheme", Displacement)``.
+
+    ``tradeoff_at`` maps dataset -> "2" (km) or a scheme label or "urban"/"rural" (matched against
+    the scheme labels). Default: datasets whose name starts with "DHS" use the rural scheme (the
+    last default scheme), all others 2 km."""
+    spec = (tradeoff_at or {}).get(dataset)
+    if spec is None:
+        spec = "rural" if dataset.upper().startswith("DHS") else "2"
+    try:
+        return "km", float(spec)
+    except ValueError:
+        hits = [sc for sc in schemes if spec.lower() in sc.label.lower()]
+        if len(hits) != 1:
+            raise ValueError(f"Table 7 target {spec!r} for {dataset!r} matches {len(hits)} schemes "
+                             f"({[sc.label for sc in schemes]})") from None
+        return "scheme", hits[0]
+
+
+def paper_table7(runs: list[Run], schemes: list[Displacement], tau: float = 0.10,
+                 tradeoff_at: dict | None = None) -> pd.DataFrame:
+    """One row per model, datasets side by side: R2, RMSE, % RMSE increase and P_tau at the
+    dataset's target (2 km, or a displacement scheme for DHS)."""
+    models = list(dict.fromkeys(r.model for r in runs))
+    datasets = list(dict.fromkeys(r.dataset for r in runs))
+    rows = {m: {"Model": m} for m in models}
+    for run in runs:
+        preds = load_predictions(run)
+        rmse = test_rmse(preds)
+        kind, target = _tradeoff_target(run.dataset, tradeoff_at, schemes)
+        adj, share = tradeoff_rows(load_simba(run), rmse, [target] if kind == "scheme" else [], [tau])
+        if kind == "km":
+            a = [r for r in adj if r["scheme"] == "" and np.isclose(r["distance_km"], target)]
+            sh = [r for r in share if r["scheme"] == "" and np.isclose(r["distance_km"], target)]
+            where = f"{target:g} km"
+        else:
+            a = [r for r in adj if r["scheme"] == target.label]
+            sh = [r for r in share if r["scheme"] == target.label]
+            where = target.label
+        if not a:
+            raise ValueError(f"{run.path}: no SIMBA results at {where}")
+        ds = run.dataset
+        rows[run.model].update({f"{ds}: R2": r2_score(preds["label"], preds["pred"]), f"{ds}: RMSE": rmse,
+                                f"{ds}: RMSE increase % ({where})": a[0]["pct_increase"],
+                                f"{ds}: P_tau={tau:g} % ({where})": sh[0]["pct_instances"]})
+    out = pd.DataFrame(list(rows.values()))
+    ordered = ["Model"] + [c for ds in datasets for c in out.columns if c.startswith(f"{ds}: ")]
+    return out[ordered]
+
+
 def paper_tables(runs: list[Run], displacements: list[str] | None = None, fidelity_km=(1.0, 2.0, 5.0),
-                 radius_km: float = 5.0, n_boot: int = 2000, seed: int = 0) -> dict[str, pd.DataFrame]:
+                 radius_km: float = 5.0, n_boot: int = 2000, seed: int = 0, which=(3, 4, 5, 6, 7),
+                 tau: float = 0.10, tradeoff_at: dict | None = None) -> dict[str, pd.DataFrame]:
     """Tables 3-6 of the revised paper, one row per run, in the order given.
 
     * paper_table3_accuracy: R2, RMSE, MAE, MAE with shuffled coordinates and its % increase.
@@ -450,11 +554,18 @@ def paper_tables(runs: list[Run], displacements: list[str] | None = None, fideli
     * paper_table6_reliance: RMS location Shapley value and ablation effect as % of RMSE, the SIMBA
       RMS shift at ``radius_km`` as % of RMSE, and Spearman rho(gamma, |phi_loc|) at ``radius_km``.
 
-    Baseline columns are NaN for runs without `baselines` results.
+    * paper_table7_tradeoff: one row per model, datasets side by side (``paper_table7``).
+
+    Baseline columns are NaN for runs without `baselines` results. ``which`` selects tables.
     """
     from ..explain.baselines import compare_with_simba
 
     schemes = [Displacement.parse(s) for s in (displacements or DEFAULT_DISPLACEMENTS)]
+    out = {}
+    if 7 in which:
+        out["paper_table7_tradeoff"] = paper_table7(runs, schemes, tau, tradeoff_at)
+    if not set(which) & {3, 4, 5, 6}:
+        return out
     t3, t4, t5, t6 = [], [], [], []
     for run in runs:
         key = {"Dataset": run.dataset, "Model": run.model}
@@ -499,5 +610,6 @@ def paper_tables(runs: list[Run], displacements: list[str] | None = None, fideli
                 row6[f"rho_gamma_phi_{radius_km:g}km"] = float(r["rho GeoShapley |phi_loc|"].iloc[0])
         t6.append(row6)
 
-    return {"paper_table3_accuracy": pd.DataFrame(t3), "paper_table4_displacement": pd.DataFrame(t4),
-            "paper_table5_shape": pd.DataFrame(t5), "paper_table6_reliance": pd.DataFrame(t6)}
+    tables = {"paper_table3_accuracy": pd.DataFrame(t3), "paper_table4_displacement": pd.DataFrame(t4),
+              "paper_table5_shape": pd.DataFrame(t5), "paper_table6_reliance": pd.DataFrame(t6)}
+    return {**{k: v for k, v in tables.items() if int(k.split("table")[1][0]) in which}, **out}
